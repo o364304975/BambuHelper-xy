@@ -145,15 +145,14 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   notesOut = "";
   hasNewOut = false;
 
-  // 多条清单线路（均带 ?t= 时间戳绕过 CDN 缓存）：
-  // raw 直连 → GitHub Pages（稳定，约 10 分钟缓存）→ gcore / cdn jsDelivr（分支缓存可达 12h，兜底）→ ghfast 镜像
+  // 多条清单线路（均带 ?t= 时间戳尝试绕过缓存）：
+  // 1) GitHub Pages（稳定快，约 10 分钟缓存） 2) raw 直连（实时；失败时约 6 秒超时）
+  // 3) ghfast 镜像（实时转发 raw）——jsDelivr 分支缓存最长 12h，不再用于清单
   char ts[16];
   snprintf(ts, sizeof(ts), "%lu", (unsigned long)(millis() / 1000UL));
   String manifestUrls[] = {
     String("https://" OTA_REPO_OWNER ".github.io/" OTA_REPO_NAME "/version.json?t=") + ts,
     String("https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
-    String("https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
-    String("https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
     String("https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
   };
   const int manifestCount = (int)(sizeof(manifestUrls) / sizeof(manifestUrls[0]));
@@ -189,7 +188,9 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
       got = true;
     }
     if (versionNewer(v, FW_VERSION)) break;  // 已找到比当前更新的版本，无需再试其他线路
-    // 其余线路（尤其带缓存的 CDN）即使返回当前版本也可能是旧清单，继续查询，直到发现更高版本或全部查完
+    // 第 0 条 GitHub Pages 可能缓存旧清单（返回旧版本甚至当前版本），继续问实时线路；
+    // 实时线路（raw / ghfast）明确返回「等于当前版本」即可确认已是最新，不再继续等后续线路
+    if (i >= 1 && !versionNewer(FW_VERSION, v)) break;
   }
   if (!got) {
     g_lastCheckMs = millis();
