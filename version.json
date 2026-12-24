@@ -1,6 +1,7 @@
 {
-  "version": "0.14",
-  "notes": "测试：屏幕显示升级进度",
+  "version": "0.13",
+  "notes": "屏幕亮度修复：背光引脚改为 GPIO13（实际接线 BLK=13），亮度 0~100% 不再强制最低亮度，显示当前实际亮度，夜间时段提示使用夜间亮度，IO 页可改背光引脚；在线升级修复：固件改走 gcore.jsDelivr CDN 优先并正确解码分块传输（修复 Decryption error），清单 Pages/raw/ghfast 带时间戳，手动检查后台异步不卡网页，修复自动检查时机；新增 tools/flash_preserve.py 烧录保留 WiFi/绑定/配置；修正 factory 合并包 boot_app0 偏移",
+  "size": 1788976,
   "files": {
     "esp32s3": "firmware/BambuHelper-CN-v0.13-esp32s3.bin"
   }

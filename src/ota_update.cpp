@@ -33,6 +33,7 @@ char g_msg[96] = "";
 char g_error[96] = "";
 char g_urls[MAX_URLS][200];
 int g_urlCount = 0;
+size_t g_fwSize = 0;                   // 清单里声明的固件字节数（分块传输时用于估算进度）
 
 // 拷贝字符串到固定缓冲区，超长时按 UTF-8 字符边界截断（避免截断半个汉字导致输出非法 UTF-8）
 void copyUtf8(char* dst, size_t dstSize, const char* src) {
@@ -238,6 +239,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   // 下载地址：files[芯片] 可为字符串或字符串数组
   char newUrls[MAX_URLS][200];
   int newCount = 0;
+  long fsz = doc["size"] | 0L;   // 可选：固件字节数（分块传输时估算进度）
   auto pushUrl = [&](const char* v) {
     if (!v || v[0] == '\0' || newCount >= MAX_URLS) return;
     strlcpy(newUrls[newCount++], v, sizeof(newUrls[0]));
@@ -262,6 +264,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   strlcpy(g_latest, ver, sizeof(g_latest));
   copyUtf8(g_notes, sizeof(g_notes), notes);
   g_urlCount = newCount;
+  g_fwSize = (fsz > 0 && fsz <= 0x1E0000) ? (size_t)fsz : 0;
   for (int i = 0; i < newCount; i++) strlcpy(g_urls[i], newUrls[i], sizeof(g_urls[0]));
   g_hasNew = hasNew;
   g_error[0] = '\0';
@@ -276,6 +279,34 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
                 hasNew ? "发现新版本" : "已是最新", newCount, notes[0] ? "，说明：" : "", notes);
   return true;
 }
+
+// 下载流适配器：HTTPClient::writeToStream 负责分块传输（chunked）解码与断点/短写处理，
+// 解码后的纯固件字节交给 Update.write 并实时更新进度
+class OtaWriteStream : public Stream {
+ public:
+  size_t expect = 0;       // 固件预期大小（0 = 未知，按分区大小估算百分比）
+  size_t written = 0;
+  bool failed = false;
+  int available() override { return 0; }
+  int read() override { return -1; }
+  int peek() override { return -1; }
+  void flush() override {}
+  size_t write(uint8_t b) override { return write(&b, 1); }
+  size_t write(const uint8_t* data, size_t len) override {
+    if (failed || len == 0) return failed ? 0 : len;
+    size_t n = Update.write((uint8_t*)data, len);
+    written += n;
+    if (n != len) {
+      failed = true;
+      return n;
+    }
+    size_t denom = expect ? expect : (size_t)0x1E0000;
+    int pct = (int)((int64_t)written * 100 / (int64_t)denom);
+    if (pct > 99) pct = 99;
+    g_progress = pct;
+    return n;
+  }
+};
 
 // 从单个地址下载固件写入 OTA 分区
 bool flashFromUrl(const char* url, String& err) {
@@ -296,60 +327,35 @@ bool flashFromUrl(const char* url, String& err) {
     http.end();
     return false;
   }
-  int total = http.getSize();
+  int total = http.getSize();   // > 0 表示有 Content-Length；-1 表示分块传输（jsDelivr 等 CDN 常用）
   if (total > 0 && total > 0x1E0000) {
     err = "固件文件过大";
     http.end();
     return false;
   }
-  if (total <= 0) {
-    err = "未获取到固件大小（不支持分块下载）";
-    http.end();
-    return false;
-  }
-  if (!Update.begin((size_t)total)) {
+  // CDN 分块传输拿不到 Content-Length：改用 UPDATE_SIZE_UNKNOWN 流式写入，
+  // 进度用清单里的 size 字段估算（raw 等给出 Content-Length 时用实际大小，进度更准）
+  size_t expect = (total > 0) ? (size_t)total : g_fwSize;
+  if (!Update.begin(total > 0 ? (size_t)total : UPDATE_SIZE_UNKNOWN)) {
     err = String("无法写入 OTA 分区：") + Update.errorString();
     http.end();
     return false;
   }
 
-  WiFiClient* stream = http.getStreamPtr();
-  uint8_t buf[2048];
-  int written = 0;
-  uint32_t lastData = millis();
-  bool failed = false;
-  while (http.connected() || (stream && stream->available() > 0)) {
-    size_t avail = stream ? stream->available() : 0;
-    if (avail == 0) {
-      if ((uint32_t)(millis() - lastData) > 20000UL) {
-        err = "下载超时";
-        failed = true;
-        break;
-      }
-      vTaskDelay(pdMS_TO_TICKS(10));
-      continue;
-    }
-    size_t want = avail > sizeof(buf) ? sizeof(buf) : avail;
-    int n = stream->read(buf, want);
-    if (n > 0) {
-      if (Update.write(buf, (size_t)n) != (size_t)n) {
-        err = String("写入固件失败：") + Update.errorString();
-        failed = true;
-        break;
-      }
-      written += n;
-      lastData = millis();
-      int pct = (int)((int64_t)written * 100 / total);
-      if (pct > 99) pct = 99;
-      g_progress = pct;
-    } else if (n < 0) {
-      err = "读取固件数据失败";
-      failed = true;
-      break;
-    }
-  }
+  // 用 writeToStream 读取：自动解码 jsDelivr 等 CDN 的分块传输（chunked），
+  // 之前直接读原始流会把 chunk 长度行当成固件数据写入，导致「写入固件失败：Decryption error」
+  OtaWriteStream sink;
+  sink.expect = expect;
+  int got = http.writeToStream(&sink);
   http.end();
-  if (!failed && written < total) {
+  bool failed = false;
+  if (sink.failed) {
+    err = String("写入固件失败：") + Update.errorString();
+    failed = true;
+  } else if (got < 0) {
+    err = String("下载中断（错误码 ") + got + "）";
+    failed = true;
+  } else if (total > 0 && got < total) {
     err = "下载不完整（连接中断）";
     failed = true;
   }
