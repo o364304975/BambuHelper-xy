@@ -1697,22 +1697,17 @@ void handleOtaCheck() {
     sendError(409, "正在检查或升级中，请稍后再试");
     return;
   }
-  String latest, notes, err;
-  bool hasNew = false;
-  bool ok = OtaUpdate::checkNow(latest, notes, hasNew, err);
-  JsonDocument res;
-  res["ok"] = ok;
-  res["current"] = FW_VERSION;
-  if (ok) {
-    res["latest"] = latest;
-    res["notes"] = notes;
-    res["hasNew"] = hasNew;
-    res["message"] = hasNew ? (String("发现新版本 v") + latest + "，可点击「立即升级」") : (String("已是最新版本（v") + FW_VERSION + "）");
-  } else {
-    res["error"] = err.length() ? err : String("检查失败：无法访问更新服务器");
+  if (!OtaUpdate::requestCheck()) {
+    sendError(409, "正在检查或升级中，请稍后再试");
+    return;
   }
-  sendJson(ok ? 200 : 502, res);
-  Serial.printf("[OTA自动] 手动检查更新：%s\n", ok ? (hasNew ? "发现新版本" : "已是最新") : err.c_str());
+  JsonDocument res;
+  res["ok"] = true;
+  res["pending"] = true;
+  res["current"] = FW_VERSION;
+  res["message"] = "正在检查最新版本，请稍候...";
+  sendJson(200, res);
+  Serial.println("[OTA自动] 手动检查更新：已提交后台任务");
 }
 
 void handleOtaUpgrade() {

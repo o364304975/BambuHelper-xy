@@ -11,6 +11,7 @@ void fillState(JsonObject o);                   // /api/status 中的 ota 字段
 bool checkNow(String& latest, String& notes, bool& hasNew, String& err);  // 立即检查（同步，Web 手动检查）
 void requestUpgrade();                          // 异步：下载并升级已检测到的新版本
 bool isBusy();
+bool requestCheck();                            // 异步：后台检查更新（不阻塞 Web / 屏幕）
 bool isUpgrading();                             // 正在下载写入固件（屏幕显示升级进度用）
 int upgradeProgress();                          // 升级进度 0~100
 String upgradeVersion();                        // 正在升级的目标版本

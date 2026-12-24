@@ -2081,13 +2081,42 @@ function startAutoPoll() {
 function checkOta() {
   var btn = $('btnCheckOta');
   btn.disabled = true;
-  $('autoMsg').textContent = '正在检查 GitHub 仓库最新版本，请稍候...';
+  $('autoMsg').textContent = '正在检查最新版本，请稍候...';
+  startAutoPoll();
   api('/api/ota/check', {}).then(function (r) {
-    btn.disabled = false;
-    $('autoLatest').textContent = r.latest ? ('v' + r.latest) : '--';
-    $('autoNotes').textContent = r.notes ? r.notes : '--';
-    $('autoMsg').textContent = r.message || '检查完成';
-    refreshOta();
+    if (!r || !r.pending) {
+      btn.disabled = false;
+      if (r) {
+        $('autoLatest').textContent = r.latest ? ('v' + r.latest) : '--';
+        $('autoNotes').textContent = r.notes ? r.notes : '--';
+        $('autoMsg').textContent = r.message || '检查完成';
+      }
+      refreshOta();
+      return;
+    }
+    var n = 0;
+    var sawBusy = false;
+    var iv = setInterval(function () {
+      n++;
+      api('/api/status').then(function (d) {
+        var o = (d && d.ota) || {};
+        if (o.busy) sawBusy = true;
+        var finished = sawBusy && !o.busy;
+        if (!finished && n >= 2 && !o.busy && o.checked) finished = true;   // 兜底：检查已很快结束
+        if (finished) {
+          clearInterval(iv);
+          btn.disabled = false;
+          $('autoLatest').textContent = o.latest ? ('v' + o.latest) : '--';
+          $('autoNotes').textContent = o.notes ? o.notes : '--';
+          renderAutoOta(o);
+          refreshOta();
+        } else if (n > 80) {
+          clearInterval(iv);
+          btn.disabled = false;
+          $('autoMsg').textContent = '检查超时，请稍后重试（网络较慢）';
+        }
+      }).catch(function () { if (n > 80) { clearInterval(iv); btn.disabled = false; } });
+    }, 1000);
   }).catch(function (e) {
     btn.disabled = false;
     $('autoMsg').textContent = '检查失败：' + e.message;

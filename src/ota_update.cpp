@@ -23,6 +23,7 @@ volatile bool g_upgrading = false;     // 正在下载写入固件
 volatile int g_progress = 0;           // 升级进度 0~100
 volatile bool g_hasNew = false;
 volatile bool g_upgradeReq = false;
+volatile bool g_checkReq = false;      // 网页手动检查更新（由后台任务执行，避免阻塞 Web 服务）
 volatile uint32_t g_lastCheckMs = 0;
 volatile bool g_checked = false;
 
@@ -92,7 +93,7 @@ bool versionNewer(const char* remote, const char* local) {
   return false;
 }
 
-bool httpGetString(const String& url, String& out, String& err, int timeoutMs = 9000) {
+bool httpGetString(const String& url, String& out, String& err, int timeoutMs = 6000) {
   WiFiClientSecure tls;
   tls.setInsecure();
   tls.setHandshakeTimeout(8000);
@@ -149,8 +150,8 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   char ts[16];
   snprintf(ts, sizeof(ts), "%lu", (unsigned long)(millis() / 1000UL));
   String manifestUrls[] = {
-    String("https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
     String("https://" OTA_REPO_OWNER ".github.io/" OTA_REPO_NAME "/version.json?t=") + ts,
+    String("https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
     String("https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
     String("https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
     String("https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
@@ -166,7 +167,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   for (int i = 0; i < manifestCount; i++) {
     String body;
     String e;
-    if (!httpGetString(manifestUrls[i], body, e, 8000)) {
+    if (!httpGetString(manifestUrls[i], body, e, 6000)) {
       lastErr = e;
       Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", manifestUrls[i].c_str(), e.c_str());
       continue;
@@ -188,8 +189,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
       got = true;
     }
     if (versionNewer(v, FW_VERSION)) break;  // 已找到比当前更新的版本，无需再试其他线路
-    // 第一条为 raw 直连（无 CDN 缓存）：若明确返回与当前相同版本，说明已是最新，无需再试
-    if (i == 0 && !versionNewer(FW_VERSION, v)) break;
+    // 其余线路（尤其带缓存的 CDN）即使返回当前版本也可能是旧清单，继续查询，直到发现更高版本或全部查完
   }
   if (!got) {
     g_lastCheckMs = millis();
@@ -416,7 +416,21 @@ void otaTask(void* arg) {
     bool wifi = WifiManager::isConnected();
     uint32_t now = millis();
 
-    if (!g_busy && wifi) {
+    if (g_checkReq) {
+      // 网页手动「检查更新」：在后台任务里执行，避免阻塞 Web 服务与屏幕刷新
+      if (wifi) {
+        g_checkReq = false;
+        String l, n, e;
+        bool hn = false;
+        bool ok = doCheck(l, n, hn, e);
+        if (ok) setMsg(hn ? "发现新版本" : "已是最新版本");
+        g_busy = false;
+      } else {
+        g_checkReq = false;
+        setErr("WiFi 未连接");
+        g_busy = false;
+      }
+    } else if (!g_busy && wifi) {
       bool needCheck = false;
       if (g_upgradeReq) {
         g_upgradeReq = false;
@@ -478,6 +492,15 @@ void begin() {
 
 bool isBusy() {
   return g_busy || g_upgrading;
+}
+
+bool requestCheck() {
+  if (g_busy || g_upgrading) return false;
+  g_busy = true;          // 立即占位，前端轮询 /api/status 马上能看到 busy
+  g_checkReq = true;
+  setErr("");
+  setMsg("正在检查更新...");
+  return true;
 }
 
 bool isUpgrading() {

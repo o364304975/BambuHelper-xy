@@ -1106,7 +1106,14 @@ void loop() {
   // 时间 / 夜间亮度 / 配置变化
   struct tm nowT;
   bool timeOk = getLocalTime(&nowT, 0);
-  uint8_t effBri = effectiveBrightness(cfg, timeOk ? &nowT : nullptr);
+  // 对时成功后记住最近一次有效时间：避免 NTP 短暂重同步失败时在白天/夜间亮度间来回跳
+  static bool s_timeSynced = false;
+  static struct tm s_lastTm = {};
+  if (timeOk) {
+    s_timeSynced = true;
+    s_lastTm = nowT;
+  }
+  uint8_t effBri = effectiveBrightness(cfg, s_timeSynced ? &s_lastTm : nullptr);
   if ((int)effBri != g_lastBrightness) applyBrightnessValue(effBri);
 
   // IO：引脚配置同步 / 触摸按钮 / 告警检测（200ms）/ 指示灯输出
