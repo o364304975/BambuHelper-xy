@@ -267,6 +267,7 @@ void applyBrightnessValue(uint8_t percent) {
     digitalWrite(PIN_LCD_BL, duty >= 512 ? HIGH : LOW);
   }
   g_lastBrightness = percent;
+  Serial.printf("[LCD] 屏幕亮度 %u%%（背光 duty=%u/1023）\n", (unsigned)percent, (unsigned)duty);
 }
 
 // 根据当前时间计算实际亮度（夜间时间段内使用夜间亮度）
