@@ -10,6 +10,7 @@
 #include <ArduinoJson.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <math.h>
 
 namespace BambuMqtt {
 namespace {
@@ -100,6 +101,9 @@ void buildFilter() {
   g_filter["print"]["bed_temper"] = true;
   g_filter["print"]["bed_target_temper"] = true;
   g_filter["print"]["chamber_temper"] = true;
+  // 新型号（H2D / H3C / P2S / X2D 等）腔体温度在 print.device.ctc.info.temp（整数，摄氏度）
+  g_filter["print"]["device"]["ctc"]["info"]["temp"] = true;
+  g_filter["print"]["device"]["ctc"]["state"] = true;
   g_filter["print"]["spd_lvl"] = true;
   g_filter["print"]["subtask_name"] = true;
   g_filter["print"]["print_error"] = true;
@@ -146,7 +150,31 @@ void applyReport(uint8_t idx, JsonObject p) {
   if (!p["nozzle_target_temper"].isNull()) st.nozzleTarget = jFloat(p["nozzle_target_temper"], st.nozzleTarget);
   if (!p["bed_temper"].isNull()) st.bedTemp = jFloat(p["bed_temper"], st.bedTemp);
   if (!p["bed_target_temper"].isNull()) st.bedTarget = jFloat(p["bed_target_temper"], st.bedTarget);
-  if (!p["chamber_temper"].isNull()) st.chamberTemp = jFloat(p["chamber_temper"], st.chamberTemp);
+  // 腔体温度：新型号上报 print.device.ctc.info.temp（优先），传统型号上报 print.chamber_temper（回退）
+  {
+    float oldChamber = st.chamberTemp;
+    bool fromCtc = false;
+    JsonVariant ctcTemp = p["device"]["ctc"]["info"]["temp"];
+    if (!ctcTemp.isNull()) {
+      float v = jFloat(ctcTemp, NAN);
+      if (isfinite(v) && v >= -20.0f && v <= 150.0f) {
+        if (v < 0) v = 0;
+        st.chamberTemp = v;
+        fromCtc = true;
+      }
+    }
+    if (!fromCtc && !p["chamber_temper"].isNull()) {
+      float v = jFloat(p["chamber_temper"], NAN);
+      if (isfinite(v) && v >= -20.0f && v <= 150.0f) {
+        if (v < 0) v = 0;
+        st.chamberTemp = v;
+      }
+    }
+    if (st.chamberTemp != oldChamber) {
+      Serial.printf("[MQTT] 打印机 %d 腔体温度 %.1f -> %.1f（来源 %s）\n", idx + 1, oldChamber, st.chamberTemp,
+                    fromCtc ? "device.ctc" : "chamber_temper");
+    }
+  }
   if (!p["spd_lvl"].isNull()) st.speedLevel = constrain(jInt(p["spd_lvl"], st.speedLevel), 1, 4);
   if (!p["print_error"].isNull()) st.printError = jInt(p["print_error"], 0);
   if (!p["cooling_fan_speed"].isNull()) st.fanCooling = jInt(p["cooling_fan_speed"], st.fanCooling);
