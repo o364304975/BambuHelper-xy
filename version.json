@@ -1,0 +1,8 @@
+{
+  "version": "0.8",
+  "notes": "修复 NVS 空间不足导致的绑定丢失与绑定第二台失败；长按按钮 1% 步进调节指示灯亮度（0~100%）；新增自动检测升级；绑定页点击槽位不再重置绑定方式",
+  "files": {
+    "esp32s3": "firmware/BambuHelper-CN-v0.8-esp32s3.bin",
+    "esp32c3": "firmware/BambuHelper-CN-v0.8-esp32c3.bin"
+  }
+}

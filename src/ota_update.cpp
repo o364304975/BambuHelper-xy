@@ -1,0 +1,457 @@
+#include "ota_update.h"
+#include "config.h"
+#include "config_store.h"
+#include "wifi_manager.h"
+#include "mqtt_client.h"
+
+#include <WiFiClient.h>
+#include <WiFiClientSecure.h>
+#include <HTTPClient.h>
+#include <Update.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
+#include <freertos/semphr.h>
+
+namespace OtaUpdate {
+namespace {
+
+const int MAX_URLS = 4;
+
+SemaphoreHandle_t g_mtx = nullptr;
+volatile bool g_busy = false;          // 正在检查或升级
+volatile bool g_upgrading = false;     // 正在下载写入固件
+volatile int g_progress = 0;           // 升级进度 0~100
+volatile bool g_hasNew = false;
+volatile bool g_upgradeReq = false;
+volatile uint32_t g_lastCheckMs = 0;
+volatile bool g_checked = false;
+
+char g_latest[16] = "";
+char g_notes[160] = "";
+char g_msg[96] = "";
+char g_error[96] = "";
+char g_urls[MAX_URLS][200];
+int g_urlCount = 0;
+
+const char* chipKey() {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  return "esp32s3";
+#else
+  return "esp32c3";
+#endif
+}
+
+void setErr(const char* e) {
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_error, e ? e : "", sizeof(g_error));
+  if (g_mtx) xSemaphoreGive(g_mtx);
+}
+
+void setMsg(const char* m) {
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_msg, m ? m : "", sizeof(g_msg));
+  if (g_mtx) xSemaphoreGive(g_mtx);
+}
+
+// 版本号比较：按 '.' 分段逐段比较数字，remote 比 local 新返回 true
+bool versionNewer(const char* remote, const char* local) {
+  if (!remote || !local) return false;
+  const char* a = remote;
+  const char* b = local;
+  if (a[0] == 'v' || a[0] == 'V') a++;
+  if (b[0] == 'v' || b[0] == 'V') b++;
+  for (int seg = 0; seg < 4; seg++) {
+    char* ea = nullptr;
+    char* eb = nullptr;
+    long va = strtol(a, &ea, 10);
+    long vb = strtol(b, &eb, 10);
+    if (va > vb) return true;
+    if (va < vb) return false;
+    a = ea;
+    b = eb;
+    if (*a == '.') a++;
+    if (*b == '.') b++;
+    if (*a == '\0' && *b == '\0') break;
+  }
+  return false;
+}
+
+bool httpGetString(const String& url, String& out, String& err, int timeoutMs = 9000) {
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  tls.setHandshakeTimeout(8000);
+  HTTPClient http;
+  http.setTimeout(timeoutMs);
+  http.setConnectTimeout(timeoutMs);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(tls, url)) {
+    err = String("无法连接：") + url;
+    return false;
+  }
+  int code = http.GET();
+  if (code != 200) {
+    err = String("HTTP ") + code;
+    http.end();
+    return false;
+  }
+  out = http.getString();
+  http.end();
+  return true;
+}
+
+// 把相对路径（如 firmware/xxx.bin）展开为多条下载线路：jsDelivr → raw.githubusercontent → ghfast 镜像
+void addDownloadUrls(const char* relPath) {
+  if (!relPath || relPath[0] == '\0') return;
+  if (strncmp(relPath, "http://", 7) == 0 || strncmp(relPath, "https://", 8) == 0) {
+    if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], relPath, sizeof(g_urls[0]));
+    return;
+  }
+  const char* p = relPath;
+  while (*p == '/') p++;
+  char buf[200];
+  snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+}
+
+// 读取远端 version.json 并更新检测结果（不执行升级）
+bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOut) {
+  errOut = "";
+  latestOut = "";
+  notesOut = "";
+  hasNewOut = false;
+
+  static const char* kManifestUrls[] = {
+    "https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
+    "https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
+    "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
+  };
+
+  String body;
+  bool ok = false;
+  String lastErr = "网络不可用";
+  for (size_t i = 0; i < sizeof(kManifestUrls) / sizeof(kManifestUrls[0]); i++) {
+    if (httpGetString(kManifestUrls[i], body, lastErr, 8000)) {
+      ok = true;
+      break;
+    }
+    Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", kManifestUrls[i], lastErr.c_str());
+  }
+  if (!ok) {
+    g_lastCheckMs = millis();
+    g_checked = true;
+    setErr(lastErr.c_str());
+    errOut = lastErr;
+    return false;
+  }
+
+  JsonDocument doc;
+  DeserializationError de = deserializeJson(doc, body);
+  if (de) {
+    errOut = "版本清单格式错误";
+    setErr(errOut.c_str());
+    g_lastCheckMs = millis();
+    g_checked = true;
+    return false;
+  }
+  const char* ver = doc["version"] | "";
+  const char* notes = doc["notes"] | "";
+  if (ver[0] == '\0') {
+    errOut = "版本清单缺少 version 字段";
+    setErr(errOut.c_str());
+    g_lastCheckMs = millis();
+    g_checked = true;
+    return false;
+  }
+
+  // 下载地址：files[芯片] 可为字符串或字符串数组
+  char newUrls[MAX_URLS][200];
+  int newCount = 0;
+  auto pushUrl = [&](const char* v) {
+    if (!v || v[0] == '\0' || newCount >= MAX_URLS) return;
+    strlcpy(newUrls[newCount++], v, sizeof(newUrls[0]));
+  };
+  JsonVariant fv = doc["files"][chipKey()];
+  if (fv.is<const char*>()) {
+    addDownloadUrls(fv.as<const char*>());
+    for (int i = 0; i < g_urlCount && newCount < MAX_URLS; i++) pushUrl(g_urls[i]);
+  } else if (fv.is<JsonArray>()) {
+    for (JsonVariant v : fv.as<JsonArray>()) {
+      if (v.is<const char*>()) {
+        g_urlCount = 0;
+        addDownloadUrls(v.as<const char*>());
+        for (int i = 0; i < g_urlCount && newCount < MAX_URLS; i++) pushUrl(g_urls[i]);
+      }
+    }
+  }
+
+  bool hasNew = versionNewer(ver, FW_VERSION);
+
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_latest, ver, sizeof(g_latest));
+  strlcpy(g_notes, notes, sizeof(g_notes));
+  g_urlCount = newCount;
+  for (int i = 0; i < newCount; i++) strlcpy(g_urls[i], newUrls[i], sizeof(g_urls[0]));
+  g_hasNew = hasNew;
+  g_error[0] = '\0';
+  g_lastCheckMs = millis();
+  g_checked = true;
+  if (g_mtx) xSemaphoreGive(g_mtx);
+
+  latestOut = ver;
+  notesOut = notes;
+  hasNewOut = hasNew;
+  Serial.printf("[OTA自动] 版本检测：当前 v%s / 最新 v%s（%s），下载线路 %d 条%s%s\n", FW_VERSION, ver,
+                hasNew ? "发现新版本" : "已是最新", newCount, notes[0] ? "，说明：" : "", notes);
+  return true;
+}
+
+// 从单个地址下载固件写入 OTA 分区
+bool flashFromUrl(const char* url, String& err) {
+  WiFiClientSecure tls;
+  tls.setInsecure();
+  tls.setHandshakeTimeout(8000);
+  HTTPClient http;
+  http.setTimeout(15000);
+  http.setConnectTimeout(10000);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  if (!http.begin(tls, url)) {
+    err = "无法连接固件地址";
+    return false;
+  }
+  int code = http.GET();
+  if (code != 200) {
+    err = String("HTTP ") + code;
+    http.end();
+    return false;
+  }
+  int total = http.getSize();
+  if (total > 0 && total > 0x1E0000) {
+    err = "固件文件过大";
+    http.end();
+    return false;
+  }
+  if (total <= 0) {
+    err = "未获取到固件大小（不支持分块下载）";
+    http.end();
+    return false;
+  }
+  if (!Update.begin((size_t)total)) {
+    err = String("无法写入 OTA 分区：") + Update.errorString();
+    http.end();
+    return false;
+  }
+
+  WiFiClient* stream = http.getStreamPtr();
+  uint8_t buf[2048];
+  int written = 0;
+  uint32_t lastData = millis();
+  bool failed = false;
+  while (http.connected() || (stream && stream->available() > 0)) {
+    size_t avail = stream ? stream->available() : 0;
+    if (avail == 0) {
+      if ((uint32_t)(millis() - lastData) > 20000UL) {
+        err = "下载超时";
+        failed = true;
+        break;
+      }
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
+    size_t want = avail > sizeof(buf) ? sizeof(buf) : avail;
+    int n = stream->read(buf, want);
+    if (n > 0) {
+      if (Update.write(buf, (size_t)n) != (size_t)n) {
+        err = String("写入固件失败：") + Update.errorString();
+        failed = true;
+        break;
+      }
+      written += n;
+      lastData = millis();
+      int pct = (int)((int64_t)written * 100 / total);
+      if (pct > 99) pct = 99;
+      g_progress = pct;
+    } else if (n < 0) {
+      err = "读取固件数据失败";
+      failed = true;
+      break;
+    }
+  }
+  http.end();
+  if (!failed && written < total) {
+    err = "下载不完整（连接中断）";
+    failed = true;
+  }
+  if (!failed) {
+    if (!Update.end(true)) {
+      err = String("固件校验失败：") + Update.errorString();
+      failed = true;
+    }
+  }
+  if (failed) {
+    Update.abort();
+    return false;
+  }
+  return true;
+}
+
+// 执行升级：依次尝试各线路，成功后自动重启
+bool doUpgrade() {
+  char urls[MAX_URLS][200];
+  int cnt = 0;
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  cnt = g_urlCount;
+  for (int i = 0; i < cnt; i++) strlcpy(urls[i], g_urls[i], sizeof(urls[0]));
+  if (g_mtx) xSemaphoreGive(g_mtx);
+
+  if (cnt == 0) {
+    setErr("没有可用的固件下载地址，请先检查更新");
+    return false;
+  }
+
+  Serial.printf("[OTA自动] 发现新版本 v%s，暂停打印机连接并开始自动升级...\n", g_latest);
+  setMsg("正在升级固件...");
+  g_upgrading = true;
+  g_progress = 0;
+  BambuMqtt::suspendForOta();
+
+  String err = "";
+  for (int i = 0; i < cnt; i++) {
+    Serial.printf("[OTA自动] 下载固件（线路 %d/%d）：%s\n", i + 1, cnt, urls[i]);
+    err = "";
+    if (flashFromUrl(urls[i], err)) {
+      g_progress = 100;
+      setMsg("升级完成，设备正在重启...");
+      Serial.printf("[OTA自动] 固件写入成功，即将重启（版本 v%s）\n", g_latest);
+      vTaskDelay(pdMS_TO_TICKS(1500));
+      ESP.restart();
+      return true;
+    }
+    Serial.printf("[OTA自动] 线路 %d 失败：%s\n", i + 1, err.c_str());
+  }
+
+  g_upgrading = false;
+  g_progress = 0;
+  char m[96];
+  snprintf(m, sizeof(m), "自动升级失败：%s", err.length() ? err.c_str() : "下载失败");
+  setErr(m);
+  setMsg(m);
+  g_hasNew = true;
+  BambuMqtt::resumeAfterOta();
+  return false;
+}
+
+void otaTask(void* arg) {
+  (void)arg;
+  // 开机延迟，等 WiFi / MQTT 稳定后再检测
+  vTaskDelay(pdMS_TO_TICKS(OTA_BOOT_DELAY_MS));
+  uint32_t nextAuto = millis();
+
+  for (;;) {
+    bool wifi = WifiManager::isConnected();
+    uint32_t now = millis();
+
+    if (!g_busy && wifi) {
+      bool needCheck = false;
+      if (g_upgradeReq) {
+        g_upgradeReq = false;
+        g_busy = true;
+        if (g_urlCount == 0) {
+          String l, n, e;
+          bool hn = false;
+          doCheck(l, n, hn, e);
+        }
+        if (g_hasNew && g_urlCount > 0) {
+          doUpgrade();
+        } else {
+          setMsg("暂无可用更新");
+        }
+        g_busy = false;
+      } else if ((int32_t)(now - nextAuto) >= 0) {
+        needCheck = true;
+        nextAuto = now + OTA_CHECK_INTERVAL_MS;
+        g_busy = true;
+        String l, n, e;
+        bool hn = false;
+        bool ok = doCheck(l, n, hn, e);
+        g_busy = false;
+        if (ok && g_hasNew) {
+          AppConfig cfg = getConfig();
+          if (cfg.autoOta) {
+            g_busy = true;
+            doUpgrade();
+            g_busy = false;
+          } else {
+            Serial.println("[OTA自动] 发现新版本，但自动升级开关已关闭（可在「固件更新」页手动升级）");
+          }
+        }
+      }
+      (void)needCheck;
+    } else if (!wifi && (int32_t)(now - nextAuto) >= 0) {
+      nextAuto = now + 60000UL;   // 未联网：1 分钟后重试
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+  }
+}
+
+}  // namespace
+
+void begin() {
+  if (!g_mtx) g_mtx = xSemaphoreCreateMutex();
+  g_busy = false;
+  g_upgrading = false;
+  g_progress = 0;
+  g_hasNew = false;
+  g_upgradeReq = false;
+  g_urlCount = 0;
+  g_error[0] = '\0';
+  strlcpy(g_msg, "尚未检查更新", sizeof(g_msg));
+  xTaskCreate(otaTask, "ota_auto", 12288, nullptr, 1, nullptr);
+  Serial.printf("[OTA自动] 已启用自动检测升级：%s/%s（每 %lu 小时检查一次）\n", OTA_REPO_OWNER, OTA_REPO_NAME,
+                (unsigned long)(OTA_CHECK_INTERVAL_MS / 3600000UL));
+}
+
+bool isBusy() {
+  return g_busy || g_upgrading;
+}
+
+bool checkNow(String& latest, String& notes, bool& hasNew, String& err) {
+  if (g_busy || g_upgrading) {
+    err = "正在检查或升级中，请稍后再试";
+    return false;
+  }
+  g_busy = true;
+  bool ok = doCheck(latest, notes, hasNew, err);
+  g_busy = false;
+  return ok;
+}
+
+void requestUpgrade() {
+  g_upgradeReq = true;
+  setMsg("正在准备升级...");
+}
+
+void fillState(JsonObject o) {
+  o["current"] = FW_VERSION;
+  o["busy"] = (bool)g_busy;
+  o["upgrading"] = (bool)g_upgrading;
+  o["progress"] = (int)g_progress;
+  o["hasNew"] = (bool)g_hasNew;
+  o["auto"] = getConfig().autoOta;
+  o["intervalHours"] = (unsigned long)(OTA_CHECK_INTERVAL_MS / 3600000UL);
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  o["latest"] = g_latest;
+  o["notes"] = g_notes;
+  o["msg"] = g_msg;
+  o["error"] = g_error;
+  o["checked"] = (bool)g_checked;
+  if (g_mtx) xSemaphoreGive(g_mtx);
+  int ago = -1;
+  if (g_lastCheckMs > 0) ago = (int)((millis() - g_lastCheckMs) / 1000UL);
+  o["lastCheckAgo"] = ago;
+}
+
+}  // namespace OtaUpdate

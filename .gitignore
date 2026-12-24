@@ -1,0 +1,5 @@
+.pio/
+release/
+*.zip
+*.bin.tmp
+.vscode/
