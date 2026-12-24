@@ -99,7 +99,7 @@ bool httpGetString(const String& url, String& out, String& err, int timeoutMs = 
   return true;
 }
 
-// 把相对路径（如 firmware/xxx.bin）展开为多条下载线路：ghfast 镜像（实时）→ raw.githubusercontent → jsDelivr（缓存较旧，兜底）
+// 把相对路径（如 firmware/xxx.bin）展开为多条下载线路：raw.githubusercontent（实时直连）→ jsDelivr → ghfast 镜像
 void addDownloadUrls(const char* relPath) {
   if (!relPath || relPath[0] == '\0') return;
   if (strncmp(relPath, "http://", 7) == 0 || strncmp(relPath, "https://", 8) == 0) {
@@ -109,11 +109,11 @@ void addDownloadUrls(const char* relPath) {
   const char* p = relPath;
   while (*p == '/') p++;
   char buf[200];
-  snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
-  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
 }
 
@@ -125,9 +125,9 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   hasNewOut = false;
 
   static const char* kManifestUrls[] = {
-    "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
     "https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
     "https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
+    "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
   };
 
   String body;
