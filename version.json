@@ -1,8 +1,8 @@
 {
-  "version": "0.13",
-  "notes": "屏幕亮度修复：背光引脚改为 GPIO13（实际接线 BLK=13），亮度 0~100% 不再强制最低亮度，显示当前实际亮度，夜间时段提示使用夜间亮度，IO 页可改背光引脚；在线升级修复：固件改走 gcore.jsDelivr CDN 优先并正确解码分块传输（修复 Decryption error），清单 Pages/raw/ghfast 带时间戳，手动检查后台异步不卡网页，修复自动检查时机；新增 tools/flash_preserve.py 烧录保留 WiFi/绑定/配置；修正 factory 合并包 boot_app0 偏移",
-  "size": 1788976,
+  "version": "0.14",
+  "notes": "在线升级再修复：版本清单线路改为 GitHub Pages → ghfast.top → gh-proxy.com（去除国内常丢包的 raw 直连，检查更新 2~3 秒内完成、不再卡住超时），固件下载线路 gcore → cdn → ghfast → gh-proxy；本地烧录脚本 tools/flash_preserve.py 改为同时写入 app0/app1 两个 OTA 分区（避免设备仍从旧分区启动），烧录仍保留 NVS 中的 WiFi/打印机绑定/配置",
+  "size": 1789152,
   "files": {
-    "esp32s3": "firmware/BambuHelper-CN-v0.13-esp32s3.bin"
+    "esp32s3": "firmware/BambuHelper-CN-v0.14-esp32s3.bin"
   }
 }

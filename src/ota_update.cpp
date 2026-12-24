@@ -133,9 +133,9 @@ void addDownloadUrls(const char* relPath) {
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
-  snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
-  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://gh-proxy.com/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
 }
 
@@ -146,15 +146,17 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   notesOut = "";
   hasNewOut = false;
 
-  // 多条清单线路（均带 ?t= 时间戳尝试绕过缓存）：
-  // 1) GitHub Pages（稳定快，约 10 分钟缓存） 2) raw 直连（实时；失败时约 6 秒超时）
-  // 3) ghfast 镜像（实时转发 raw）——jsDelivr 分支缓存最长 12h，不再用于清单
+  // 清单线路顺序（均带 ?t= 时间戳尝试绕过缓存）：
+  // 1) GitHub Pages（稳定快，约 10 分钟缓存，可能短暂偏旧）
+  // 2) ghfast.top / gh-proxy.com 实时转发 raw（国内实测 0.5~2s，比 raw 直连可靠得多）
+  // 3) 不再使用 raw.githubusercontent.com 直连：国内常被丢包，会把整个检查拖到超时卡死
+  // 4) jsDelivr 分支缓存最长 12h，也不用于清单
   char ts[16];
   snprintf(ts, sizeof(ts), "%lu", (unsigned long)(millis() / 1000UL));
   String manifestUrls[] = {
     String("https://" OTA_REPO_OWNER ".github.io/" OTA_REPO_NAME "/version.json?t=") + ts,
-    String("https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
     String("https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
+    String("https://gh-proxy.com/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
   };
   const int manifestCount = (int)(sizeof(manifestUrls) / sizeof(manifestUrls[0]));
 
