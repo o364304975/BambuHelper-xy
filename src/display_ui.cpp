@@ -13,7 +13,6 @@
 class LGFX : public lgfx::LGFX_Device {
   lgfx::Panel_ST7789 _panel_instance;
   lgfx::Bus_SPI _bus_instance;
-  lgfx::Light_PWM _light_instance;
 
  public:
   LGFX() {
@@ -52,15 +51,6 @@ class LGFX : public lgfx::LGFX_Device {
       cfg.bus_shared = true;
       _panel_instance.config(cfg);
     }
-    {
-      auto cfg = _light_instance.config();
-      cfg.pin_bl = PIN_LCD_BL;
-      cfg.invert = false;
-      cfg.freq = 12000;
-      cfg.pwm_channel = 0;
-      _light_instance.config(cfg);
-      _panel_instance.setLight(&_light_instance);
-    }
     setPanel(&_panel_instance);
   }
 };
@@ -69,6 +59,7 @@ namespace {
 
 LGFX lcd;
 lgfx::LGFX_Sprite canvas(&lcd);   // 全屏离屏缓冲（优先放 PSRAM），整帧推送避免闪烁
+bool g_blReady = false;           // 屏幕背光 PWM 是否就绪（独立用 LEDC 控制，避免 LovyanGFX 背光无输出）
 lgfx::LovyanGFX* g = &lcd;        // 当前绘制目标：canvas 可用时指向离屏缓冲
 bool g_useCanvas = false;
 
@@ -255,13 +246,26 @@ String fmtClockDate(const struct tm& t, uint8_t fmt) {
   return String(b);
 }
 
+void backlightInit() {
+  pinMode(PIN_LCD_BL, OUTPUT);
+  g_blReady = ledcAttachChannel(PIN_LCD_BL, 20000, 10, 0);   // 背光 PWM：20kHz / 10bit / 通道 0
+  if (!g_blReady) {
+    analogWrite(PIN_LCD_BL, 0);
+    pinMode(PIN_LCD_BL, OUTPUT);
+    digitalWrite(PIN_LCD_BL, HIGH);
+  }
+  Serial.printf("[LCD] 背光 PWM：GPIO%d（%s）\n", PIN_LCD_BL, g_blReady ? "LEDC 20kHz/10bit" : "仅开关");
+}
+
 void applyBrightnessValue(uint8_t percent) {
   if (percent < 5) percent = 5;
   if (percent > 100) percent = 100;
-  int v = 8 + (int)percent * 247 / 100;
-  if (v < 8) v = 8;
-  if (v > 255) v = 255;
-  lcd.setBrightness((uint8_t)v);
+  uint16_t duty = (uint16_t)((uint32_t)percent * 1023u / 100u);   // 10bit：0~1023
+  if (g_blReady) {
+    ledcWrite(PIN_LCD_BL, duty);
+  } else {
+    digitalWrite(PIN_LCD_BL, duty >= 512 ? HIGH : LOW);
+  }
   g_lastBrightness = percent;
 }
 
@@ -987,6 +991,7 @@ void begin() {
   lcd.init();
   lcd.setRotation(0);
   lcd.fillScreen(C_BG);
+  backlightInit();
 
   // 全屏离屏画布（240x240x16bit = 115KB）：优先 PSRAM，内存不足时退回直接绘制
   canvas.setColorDepth(16);
