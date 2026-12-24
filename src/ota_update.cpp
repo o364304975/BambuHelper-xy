@@ -166,11 +166,16 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   for (int i = 0; i < manifestCount; i++) {
     String body;
     String e;
-    if (!httpGetString(manifestUrls[i], body, e, 6000)) {
+    uint32_t t0 = millis();
+    Serial.printf("[OTA自动] 读取版本清单 %d/%d：%s\n", i + 1, manifestCount, manifestUrls[i].c_str());
+    bool gotOne = httpGetString(manifestUrls[i], body, e, 6000);
+    uint32_t cost = millis() - t0;
+    if (!gotOne) {
       lastErr = e;
-      Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", manifestUrls[i].c_str(), e.c_str());
+      Serial.printf("[OTA自动] 读取版本清单失败（耗时 %lu ms）：%s\n", (unsigned long)cost, e.c_str());
       continue;
     }
+    Serial.printf("[OTA自动] 清单线路 %d 成功（耗时 %lu ms）\n", i + 1, (unsigned long)cost);
     JsonDocument d;
     if (deserializeJson(d, body)) {
       lastErr = "版本清单格式错误";
@@ -411,7 +416,8 @@ void otaTask(void* arg) {
   (void)arg;
   // 开机延迟，等 WiFi / MQTT 稳定后再检测
   vTaskDelay(pdMS_TO_TICKS(OTA_BOOT_DELAY_MS));
-  uint32_t nextAuto = millis();
+  // 注意：首次自动检测也要等一个完整周期（此前写成 millis() 会导致每次手动检查结束后立刻又触发一次自动检查）
+  uint32_t nextAuto = millis() + OTA_CHECK_INTERVAL_MS;
 
   for (;;) {
     bool wifi = WifiManager::isConnected();
