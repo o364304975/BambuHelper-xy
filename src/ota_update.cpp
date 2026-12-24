@@ -27,11 +27,27 @@ volatile uint32_t g_lastCheckMs = 0;
 volatile bool g_checked = false;
 
 char g_latest[16] = "";
-char g_notes[160] = "";
+char g_notes[384] = "";
 char g_msg[96] = "";
 char g_error[96] = "";
 char g_urls[MAX_URLS][200];
 int g_urlCount = 0;
+
+// 拷贝字符串到固定缓冲区，超长时按 UTF-8 字符边界截断（避免截断半个汉字导致输出非法 UTF-8）
+void copyUtf8(char* dst, size_t dstSize, const char* src) {
+  if (!dst || dstSize == 0) return;
+  if (!src) {
+    dst[0] = '\0';
+    return;
+  }
+  size_t n = strlen(src);
+  if (n >= dstSize) {
+    n = dstSize - 1;
+    while (n > 0 && ((unsigned char)src[n] & 0xC0) == 0x80) n--;
+  }
+  memcpy(dst, src, n);
+  dst[n] = '\0';
+}
 
 const char* chipKey() {
 #if defined(CONFIG_IDF_TARGET_ESP32S3)
@@ -214,7 +230,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
 
   if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
   strlcpy(g_latest, ver, sizeof(g_latest));
-  strlcpy(g_notes, notes, sizeof(g_notes));
+  copyUtf8(g_notes, sizeof(g_notes), notes);
   g_urlCount = newCount;
   for (int i = 0; i < newCount; i++) strlcpy(g_urls[i], newUrls[i], sizeof(g_urls[0]));
   g_hasNew = hasNew;
