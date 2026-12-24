@@ -12,5 +12,6 @@ bool checkNow(String& latest, String& notes, bool& hasNew, String& err);  // 立
 void requestUpgrade();                          // 异步：下载并升级已检测到的新版本
 bool isBusy();
 String latestVersion();                        // 最近一次检测到的最新版本（未检测过返回空）
+String downloadVersion();                      // 手动下载应使用的版本（有更新用最新，否则用当前版本）
 
 }  // namespace OtaUpdate

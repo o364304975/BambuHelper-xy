@@ -127,9 +127,11 @@ void addDownloadUrls(const char* relPath) {
   char buf[200];
   snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
-  snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  snprintf(buf, sizeof(buf), "https://gcore.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
 }
 
@@ -142,6 +144,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
 
   static const char* kManifestUrls[] = {
     "https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
+    "https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
     "https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
     "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
   };
@@ -177,6 +180,8 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
       got = true;
     }
     if (versionNewer(v, FW_VERSION)) break;  // 已找到比当前更新的版本，无需再试其他线路
+    // 第一条为 raw 直连（无 CDN 缓存）：若明确返回与当前相同版本，说明已是最新，无需再试
+    if (i == 0 && !versionNewer(FW_VERSION, v)) break;
   }
   if (!got) {
     g_lastCheckMs = millis();
@@ -195,8 +200,19 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
     g_checked = true;
     return false;
   }
-  const char* ver = doc["version"] | "";
-  const char* notes = doc["notes"] | "";
+  char verBuf[16];
+  strlcpy(verBuf, doc["version"] | "", sizeof(verBuf));
+  if (verBuf[0] == '\0') {
+    errOut = "版本清单缺少 version 字段";
+    setErr(errOut.c_str());
+    g_lastCheckMs = millis();
+    g_checked = true;
+    return false;
+  }
+  // 检测到的版本比当前固件还旧：说明只拿到了被 CDN 缓存的旧清单，按「已是最新」处理
+  if (versionNewer(FW_VERSION, verBuf)) strlcpy(verBuf, FW_VERSION, sizeof(verBuf));
+  const char* ver = verBuf;
+  const char* notes = versionNewer(ver, FW_VERSION) ? (doc["notes"] | "") : "";
   if (ver[0] == '\0') {
     errOut = "版本清单缺少 version 字段";
     setErr(errOut.c_str());
@@ -497,6 +513,13 @@ String latestVersion() {
   if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
   if (g_checked && g_latest[0] != '\0') v = g_latest;
   if (g_mtx) xSemaphoreGive(g_mtx);
+  return v;
+}
+
+String downloadVersion() {
+  String v = latestVersion();
+  // 只有检测到比当前更新的版本时才下载新版本；否则下载当前版本固件（便于手动重装 / 传给其他设备）
+  if (v.length() == 0 || !versionNewer(v.c_str(), FW_VERSION)) return String(FW_VERSION);
   return v;
 }
 
