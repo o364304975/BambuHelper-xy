@@ -1,7 +1,7 @@
 {
-  "version": "0.13",
-  "notes": "屏幕亮度修复：背光引脚改为 GPIO13（实际接线 BLK=13），亮度范围 0~100% 不再强制最低亮度，显示当前实际亮度并明确夜间时段使用夜间亮度，IO 页可改背光引脚；在线升级固件改走 gcore.jsDelivr 高速线路并修复清单缓存",
+  "version": "0.14",
+  "notes": "测试：屏幕显示升级进度",
   "files": {
-    "esp32s3": "firmware/BambuHelper-CN-v0.13-esp32s3.bin"
+    "esp32s3": "firmware/BambuHelper-CN-v0.12-esp32s3.bin"
   }
 }
