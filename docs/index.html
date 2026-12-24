@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BambuHelper 中文版 · 网页烧录</title>
+<style>
+  body{margin:0;background:#0b0f14;color:#e8eef6;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:680px;margin:0 auto;padding:40px 20px}
+  h1{font-size:24px;margin:0 0 8px}
+  .sub{color:#8a97a8;font-size:14px;margin-bottom:24px}
+  .card{background:#141b24;border:1px solid #243040;border-radius:14px;padding:22px;margin-bottom:16px}
+  .ver{color:#00c853;font-weight:600}
+  esp-web-install-button{--esp-tools-button-color:#00a040;--esp-tools-button-text-color:#fff;--esp-tools-button-border-radius:10px}
+  ol{line-height:1.9;color:#c9d4e0;font-size:14px;padding-left:20px;margin:8px 0 0}
+  code{background:#1e2936;padding:1px 6px;border-radius:4px}
+  .warn{color:#ffb300}
+  .ok{color:#00c853}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BambuHelper 中文版 · 网页烧录</h1>
+  <div class="sub">仅支持 ESP32-S3 Super Mini（ESP32-S3FH4R2，4MB Flash + 2MB PSRAM）· 当前固件版本 <span class="ver">v0.11</span></div>
+
+  <div class="card">
+    <div id="unsupported" style="display:none;color:#ff5252">当前浏览器不支持 Web Serial，请使用电脑端 Chrome 或 Edge 浏览器打开本页面。</div>
+    <esp-web-install-button manifest="manifest.json">
+      <button slot="activate" style="background:#00a040;color:#fff;border:0;border-radius:10px;padding:12px 22px;font-size:15px;cursor:pointer">连接设备并选择串口烧录</button>
+      <span slot="unsupported">请使用 Chrome / Edge 浏览器打开</span>
+      <span slot="notallowed">请通过 HTTPS 页面访问</span>
+    </esp-web-install-button>
+    <p style="margin:14px 0 0;color:#8a97a8;font-size:13px">点击按钮后浏览器会弹出串口选择窗口，选择 ESP32-S3 对应的 COM 口即可开始烧录（写入合并固件 factory.bin，约 2MB）。</p>
+  </div>
+
+  <div class="card">
+    <b>使用说明</b>
+    <ol>
+      <li>使用电脑端 <b>Chrome / Edge</b>（84+）打开本页，需以 <code>https://</code> 访问（GitHub Pages 已提供）。</li>
+      <li>用数据线把 ESP32-S3 Super Mini 连接到电脑；如未识别到串口，可按住板子 <code>BOOT</code> 键再点按 <code>RST</code> 进入下载模式。</li>
+      <li>点击「连接设备并选择串口烧录」，在弹窗中选择出现的 COM 口，按提示完成安装。</li>
+      <li>烧录完成后设备自动重启，首次使用会进入配网热点 <code>BambuHelper-CN-XXXX</code>（密码 <code>12345678</code>），按 README「烧录后首次配网」连接 WiFi。</li>
+      <li class="warn">烧录会清空整片 Flash（含已保存的 WiFi、打印机绑定与云端凭据），重新烧录后需重新配网与绑定。</li>
+      <li>如需保留配置升级：请使用设备网页「固件更新」页的本地/在线升级或自动检测升级，不要用整片烧录。</li>
+    </ol>
+  </div>
+</div>
+<script type="module" src="https://cdn.jsdelivr.net/npm/esp-web-tools@10/dist/web/install-button.js?module"></script>
+<script>
+  if (!('serial' in navigator)) document.getElementById('unsupported').style.display = 'block';
+</script>
+</body>
+</html>
