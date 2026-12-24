@@ -36,7 +36,7 @@ struct AppConfig {
   uint8_t ioBuzzerPin;     // 蜂鸣器输出脚（默认 GPIO5，S3）
   uint8_t ledActiveLow;    // 指示灯点亮电平：0 = 高电平点亮，1 = 低电平点亮
   uint8_t ledBrightness;   // 指示灯亮度 0 ~ 100（PWM；0 = 熄灭，长按按钮可 1% 步进调节）
-  uint8_t lcdBlPin;        // 屏幕背光引脚（默认 PIN_LCD_BL = GPIO7；可在此改成实际接线）
+  uint8_t lcdBlPin;        // 屏幕背光引脚（默认 PIN_LCD_BL = GPIO13；可在此改成实际接线）
   bool autoOta;            // 自动检测并升级固件（每 6 小时检测 GitHub 仓库 version.json）
 };
 

@@ -24,7 +24,7 @@
 #define PIN_LCD_CS   10   // 接屏幕 CS
 #define PIN_LCD_DC   9    // 接屏幕 DC
 #define PIN_LCD_RST  8    // 接屏幕 RES / RST
-#define PIN_LCD_BL   7    // 接屏幕 BLK / BL（背光，PWM 调光）
+#define PIN_LCD_BL   13   // 接屏幕 BLK / BL（背光，PWM 调光；实测接线为 GPIO13）
 #define LCD_WIDTH    240
 #define LCD_HEIGHT   240
 

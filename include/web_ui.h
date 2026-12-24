@@ -1779,7 +1779,7 @@ static const char PAGE_IO[] PROGMEM = R"HTML(<!DOCTYPE html>
     </div>
     <div></div>
   </div>
-  <p class="hint">默认引脚（ESP32-S3）：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5、屏幕背光 GPIO7；这些引脚不能相同，也不能选用屏幕通信占用的引脚（保存时会校验）。若屏幕亮度调了没变化，请确认屏幕模块的 BLK / BL 引脚实际接在哪个 GPIO 并在此选择（常见为 GPIO7，部分模块接 3V3 则无法调光）。TTP223 接线：VCC→3V3、GND→GND、OUT→所选 GPIO，触摸时输出高电平。</p>
+  <p class="hint">默认引脚（ESP32-S3）：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5、屏幕背光 GPIO13；这些引脚不能相同，也不能选用屏幕通信占用的引脚（保存时会校验）。若屏幕亮度调了没变化，请确认屏幕模块的 BLK / BL 引脚实际接在哪个 GPIO 并在此选择（默认 GPIO13，部分模块接 3V3 则无法调光）。TTP223 接线：VCC→3V3、GND→GND、OUT→所选 GPIO，触摸时输出高电平。</p>
 </div>
 
 <div class="card">
@@ -1863,7 +1863,7 @@ function fillIo(c, chip) {
   $('ioBtn').value = (c.ioBtnPin === undefined ? 4 : c.ioBtnPin);
   $('ioLed').value = (c.ioLedPin === undefined ? 2 : c.ioLedPin);
   $('ioBuz').value = (c.ioBuzzerPin === undefined ? 5 : c.ioBuzzerPin);
-  if ($('ioBl')) $('ioBl').value = (c.lcdBlPin === undefined ? 7 : c.lcdBlPin);
+  if ($('ioBl')) $('ioBl').value = (c.lcdBlPin === undefined ? 13 : c.lcdBlPin);
   $('ledActive').value = (c.ledActiveLow === undefined ? 0 : c.ledActiveLow);
   $('ledBri').value = (c.ledBrightness === undefined ? 100 : c.ledBrightness);
   $('ledBriVal').textContent = $('ledBri').value;
@@ -1889,7 +1889,7 @@ function saveIo() {
     ioBtnPin: Number($('ioBtn').value),
     ioLedPin: Number($('ioLed').value),
     ioBuzzerPin: Number($('ioBuz').value),
-    lcdBlPin: ($('ioBl') ? Number($('ioBl').value) : 7),
+    lcdBlPin: ($('ioBl') ? Number($('ioBl').value) : 13),
     ledActiveLow: Number($('ledActive').value),
     ledBrightness: Number($('ledBri').value),
     ledFinish: Number($('ledFinish').value),
