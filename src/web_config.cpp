@@ -16,6 +16,8 @@
 #include <ArduinoJson.h>
 #include <Update.h>
 #include <HTTPClient.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/task.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <Preferences.h>
@@ -1702,6 +1704,28 @@ void handleOtaAuto() {
   Serial.printf("[OTA自动] 自动升级开关：%s\n", c.autoOta ? "开启" : "关闭");
 }
 
+// ---------------- 手动下载最新固件：GET /api/ota/download ----------------
+
+const char* otaChipTag() {
+#if defined(CONFIG_IDF_TARGET_ESP32S3)
+  return "esp32s3";
+#else
+  return "esp32c3";
+#endif
+}
+
+// 302 跳转到 CDN 直连地址，由浏览器直接下载最新版本对应芯片的固件（速度快且不占用设备资源）
+void handleOtaDownload() {
+  String ver = OtaUpdate::downloadVersion();
+  char fname[96];
+  snprintf(fname, sizeof(fname), "BambuHelper-CN-v%s-%s.bin", ver.c_str(), otaChipTag());
+  String url = String("https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/firmware/") + fname;
+  server.sendHeader("Location", url, true);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(302, "text/plain; charset=utf-8", "");
+  Serial.printf("[OTA] 手动下载 v%s：已跳转到下载地址\n", ver.c_str());
+}
+
 // ---------------- 系统操作 ----------------
 
 void handleReboot() {
@@ -1767,6 +1791,7 @@ void begin() {
   server.on("/api/ota/check", HTTP_POST, handleOtaCheck);
   server.on("/api/ota/upgrade", HTTP_POST, handleOtaUpgrade);
   server.on("/api/ota/auto", HTTP_POST, handleOtaAuto);
+  server.on("/api/ota/download", HTTP_GET, handleOtaDownload);
   server.on("/api/reboot", HTTP_POST, handleReboot);
   server.on("/api/reset", HTTP_POST, handleReset);
   // 各系统 captive portal 探测地址（连上配网热点后自动弹出配网界面）

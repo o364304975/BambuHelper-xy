@@ -84,6 +84,12 @@
 
 ---
 
+### 网页一键烧录（ESP Web Tools）
+
+仓库已启用 GitHub Pages 网页烧录页：<https://o364304975.github.io/BambuHelper-xy/>
+
+用电脑端 **Chrome / Edge** 打开后点击「连接设备并选择串口烧录」，浏览器会弹出串口列表供选择，选中 ESP32-S3 对应的 COM 口即可直接写入合并固件（factory.bin），无需安装 PlatformIO / esptool。注意整片烧录会清空已保存的 WiFi 与打印机绑定；仅升级固件请使用设备网页「固件更新」页。
+
 ## 三、编译与烧录
 
 ### 方式 A：PlatformIO（推荐）
