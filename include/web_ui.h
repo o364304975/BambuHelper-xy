@@ -1973,10 +1973,11 @@ static const char PAGE_OTA[] PROGMEM = R"HTML(<!DOCTYPE html>
   <div class="btns" style="margin-top:10px">
     <button class="btn primary" id="btnCheckOta" onclick="checkOta()">检查更新</button>
     <button class="btn" id="btnUpgradeOta" onclick="upgradeOta()">立即升级</button>
+    <button class="btn" id="btnManualDl" onclick="downloadOta()" title="通过设备下载最新版本固件到电脑（可用于本地烧录或给其他设备升级）">手动下载</button>
   </div>
   <div class="progress" style="margin-top:12px"><div id="autoBar" class="bar" style="width:0"></div></div>
   <div class="progressMeta"><span id="autoPct">空闲</span><span id="autoPct2"></span></div>
-  <p class="hint">设备每 6 小时自动从云端检测一次新版本（多线路自动回退），发现更高版本时自动下载对应芯片的固件并写入备用分区，完成后自动重启；也可以点击「检查更新」「立即升级」手动操作。升级过程中请保持供电。</p>
+  <p class="hint">设备每 6 小时自动从云端检测一次新版本（多线路自动回退），发现更高版本时自动下载对应芯片的固件并写入备用分区，完成后自动重启；也可以点击「检查更新」「立即升级」手动操作。「手动下载」会把最新版本固件下载到电脑，可用于本地烧录或给其他设备升级。升级过程中请保持供电。</p>
 </div>
 
 <div class="card">
@@ -1990,18 +1991,6 @@ static const char PAGE_OTA[] PROGMEM = R"HTML(<!DOCTYPE html>
     <button class="btn primary" id="btnOtaUpload" onclick="startUpload()">开始上传并更新</button>
   </div>
   <p class="hint">请上传 PlatformIO 编译生成的 <b>firmware.bin</b>（应用固件），不要上传 firmware.factory.bin 合并包。更新过程中请保持供电，不要断电；上传完成后设备会自动校验并重启。</p>
-</div>
-
-<div class="card">
-  <div class="cardTitle">在线固件更新 <small>从网络地址下载 .bin 并更新</small></div>
-  <label>固件地址（http:// 或 https://）</label>
-  <input type="text" id="otaUrl" maxlength="255" placeholder="例如 http://192.168.1.10/BambuHelper-CN-v0.2-esp32s3.bin">
-  <div class="progress" style="margin-top:12px"><div id="urlBar" class="bar" style="width:0"></div></div>
-  <div class="progressMeta"><span id="urlMsg">等待开始</span><span id="urlPct"></span></div>
-  <div class="btns" style="margin-top:10px">
-    <button class="btn primary" id="btnOtaUrl" onclick="startUrl()">开始在线更新</button>
-  </div>
-  <p class="hint">设备会下载该地址的固件并写入备用分区，成功后自动重启。需要设备与固件地址网络互通（可在电脑上临时开启 HTTP 服务，或使用局域网内的文件服务器地址）。</p>
 </div>
 
 <div class="card">
@@ -2019,7 +2008,6 @@ static const char PAGE_OTA[] PROGMEM = R"HTML(<!DOCTYPE html>
 <script src="/app.js"></script>
 <script>
 var otaBusy = false;
-var urlTimer = null;
 var autoPollTimer = null;
 
 function refreshOta() {
@@ -2090,6 +2078,12 @@ function upgradeOta() {
   }).catch(function (e) {
     $('autoMsg').textContent = '启动升级失败：' + e.message;
   });
+}
+
+function downloadOta() {
+  $('autoMsg').textContent = '正在通过设备下载最新固件，下载完成后会出现在浏览器下载列表中...';
+  location.href = '/api/ota/download';
+  setTimeout(function () { refreshOta(); }, 1500);
 }
 
 function toggleAutoOta(on) {
@@ -2164,50 +2158,6 @@ function startUpload() {
   $('otaBar').style.width = '0';
   $('otaPct').textContent = '正在上传固件...';
   xhr.send(fd);
-}
-
-function startUrl() {
-  if (otaBusy) return;
-  var url = trim($('otaUrl').value);
-  if (!/^https?:\/\/.+/i.test(url)) { alert('请输入以 http:// 或 https:// 开头的固件地址'); return; }
-  if (!confirm('确定从该地址下载固件并更新吗？')) return;
-  otaBusy = true;
-  $('btnOtaUrl').disabled = true;
-  $('urlBar').style.width = '0';
-  $('urlMsg').textContent = '正在连接...';
-  $('urlPct').textContent = '';
-  api('/api/ota/url', { url: url }).then(function () {
-    urlTimer = setInterval(function () {
-      api('/api/ota/progress').then(function (d) {
-        var pct = Number(d.progress) || 0;
-        $('urlBar').style.width = pct + '%';
-        $('urlMsg').textContent = d.msg || '下载中...';
-        $('urlPct').textContent = d.running ? (pct + '%') : '';
-        if (d.done) {
-          clearInterval(urlTimer);
-          urlTimer = null;
-          $('urlBar').style.width = '100%';
-          $('urlMsg').textContent = d.msg || '更新成功，设备正在重启...';
-          pollBack(function () { location.reload(); }, function () {
-            $('urlMsg').textContent = '等待设备重启超时，请手动刷新页面';
-            otaBusy = false;
-            $('btnOtaUrl').disabled = false;
-          });
-        } else if (d.failed) {
-          clearInterval(urlTimer);
-          urlTimer = null;
-          $('urlMsg').textContent = '更新失败：' + (d.msg || '未知错误');
-          $('urlPct').textContent = '';
-          otaBusy = false;
-          $('btnOtaUrl').disabled = false;
-        }
-      }).catch(function () { /* 设备可能在下载或重启中，继续轮询 */ });
-    }, 800);
-  }).catch(function (e) {
-    $('urlMsg').textContent = '启动失败：' + e.message;
-    otaBusy = false;
-    $('btnOtaUrl').disabled = false;
-  });
 }
 
 function doReboot() {

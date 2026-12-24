@@ -130,17 +130,39 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
     "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
   };
 
-  String body;
-  bool ok = false;
+  // 依次尝试多条线路：若某条线路读到的是比当前更低的旧版本（CDN 缓存），继续尝试其他线路，
+  // 最终采用版本号最高的有效清单，避免 CDN 缓存旧 version.json 导致检测不到新版本。
+  String bestBody;
+  String bestVer;
+  bool got = false;
   String lastErr = "网络不可用";
   for (size_t i = 0; i < sizeof(kManifestUrls) / sizeof(kManifestUrls[0]); i++) {
-    if (httpGetString(kManifestUrls[i], body, lastErr, 8000)) {
-      ok = true;
-      break;
+    String body;
+    String e;
+    if (!httpGetString(kManifestUrls[i], body, e, 8000)) {
+      lastErr = e;
+      Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", kManifestUrls[i], e.c_str());
+      continue;
     }
-    Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", kManifestUrls[i], lastErr.c_str());
+    JsonDocument d;
+    if (deserializeJson(d, body)) {
+      lastErr = "版本清单格式错误";
+      Serial.printf("[OTA自动] 解析版本清单失败（%s）\n", kManifestUrls[i]);
+      continue;
+    }
+    const char* v = d["version"] | "";
+    if (v[0] == '\0') {
+      lastErr = "版本清单缺少 version 字段";
+      continue;
+    }
+    if (!got || versionNewer(v, bestVer.c_str())) {
+      bestBody = body;
+      bestVer = v;
+      got = true;
+    }
+    if (versionNewer(v, FW_VERSION)) break;  // 已找到比当前更新的版本，无需再试其他线路
   }
-  if (!ok) {
+  if (!got) {
     g_lastCheckMs = millis();
     g_checked = true;
     setErr(lastErr.c_str());
@@ -149,7 +171,7 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   }
 
   JsonDocument doc;
-  DeserializationError de = deserializeJson(doc, body);
+  DeserializationError de = deserializeJson(doc, bestBody);
   if (de) {
     errOut = "版本清单格式错误";
     setErr(errOut.c_str());
@@ -452,6 +474,14 @@ void fillState(JsonObject o) {
   int ago = -1;
   if (g_lastCheckMs > 0) ago = (int)((millis() - g_lastCheckMs) / 1000UL);
   o["lastCheckAgo"] = ago;
+}
+
+String latestVersion() {
+  String v;
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  if (g_checked && g_latest[0] != '\0') v = g_latest;
+  if (g_mtx) xSemaphoreGive(g_mtx);
+  return v;
 }
 
 }  // namespace OtaUpdate

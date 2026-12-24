@@ -11,5 +11,6 @@ void fillState(JsonObject o);                   // /api/status 中的 ota 字段
 bool checkNow(String& latest, String& notes, bool& hasNew, String& err);  // 立即检查（同步，Web 手动检查）
 void requestUpgrade();                          // 异步：下载并升级已检测到的新版本
 bool isBusy();
+String latestVersion();                        // 最近一次检测到的最新版本（未检测过返回空）
 
 }  // namespace OtaUpdate
