@@ -472,6 +472,25 @@ bool isBusy() {
   return g_busy || g_upgrading;
 }
 
+bool isUpgrading() {
+  return g_upgrading;
+}
+
+int upgradeProgress() {
+  int p = g_progress;
+  if (p < 0) p = 0;
+  if (p > 100) p = 100;
+  return p;
+}
+
+String upgradeVersion() {
+  String v;
+  if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY);
+  if (g_latest[0] != '\0') v = g_latest;
+  if (g_mtx) xSemaphoreGive(g_mtx);
+  return v;
+}
+
 bool checkNow(String& latest, String& notes, bool& hasNew, String& err) {
   if (g_busy || g_upgrading) {
     err = "正在检查或升级中，请稍后再试";

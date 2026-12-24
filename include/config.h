@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 #define FW_NAME    "BambuHelper-CN"
-#define FW_VERSION "0.11"
+#define FW_VERSION "0.12"
 
 // ======================= 自动检测升级（GitHub 仓库） =======================
 // 仓库 https://github.com/<owner>/<repo>（main 分支根目录的 version.json 描述最新版本与固件地址）

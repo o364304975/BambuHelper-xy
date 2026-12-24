@@ -4,6 +4,7 @@
 #include "printer_store.h"
 #include "printer_state.h"
 #include "wifi_manager.h"
+#include "ota_update.h"
 
 #include <LovyanGFX.hpp>
 #include <math.h>
@@ -160,6 +161,13 @@ bool g_prevLed = false;
 uint8_t g_prevLedMode = 0;
 uint8_t g_prevLedBri = 100;
 uint32_t g_prevLedUntil = 0;
+
+// OTA 固件升级进度画面状态
+bool g_otaWas = false;          // 上一轮是否处于升级画面
+int g_otaLastPct = -1;          // 上次绘制的进度百分比
+uint8_t g_otaPhase = 255;       // 上次绘制的阶段（0 准备 / 1 下载写入 / 2 完成重启）
+uint32_t g_otaDrawMs = 0;       // 上次绘制时间（限帧，避免进度刷新过频）
+String g_otaVer;                // 升级目标版本
 
 // 完成 / 错误告警状态
 uint8_t g_prevKind[MAX_PRINTERS] = {0};
@@ -647,6 +655,44 @@ void drawHalf(const PrinterState& st, const PrinterConfig& pc, const AppConfig& 
   }
 }
 
+// ============================ OTA 固件升级进度画面 ============================
+void renderOtaProgress(const AppConfig& cfg, int pct, const String& ver) {
+  uint16_t accent = themeColor(cfg.theme);
+  g->fillScreen(C_BG);
+
+  drawTxt("固件升级中", 120, 12, accent, C_BG, FCN, lgfx::textdatum_t::top_center);
+
+  char vb[48];
+  if (ver.length() > 0) snprintf(vb, sizeof(vb), "v%s → v%s", FW_VERSION, ver.c_str());
+  else snprintf(vb, sizeof(vb), "当前版本 v%s", FW_VERSION);
+  g->setFont(FCN);
+  String vs = fitStr(String(vb), 220);
+  drawTxt(vs.c_str(), 120, 40, C_TEXT, C_BG, FCN, lgfx::textdatum_t::top_center);
+
+  // 百分比大字
+  char pb[12];
+  if (pct >= 100) strlcpy(pb, "100%", sizeof(pb));
+  else snprintf(pb, sizeof(pb), "%d%%", pct);
+  const lgfx::IFont* pfar = (pct >= 100) ? FMED : FBIG;   // 100% 三位数用中号字，避免超出屏幕
+  g->setFont(pfar);
+  g->setTextSize(1);
+  if ((int)g->textWidth(pb) > 216) pfar = FMED;
+  drawTxt(pb, 120, 106, accent, C_BG, pfar, lgfx::textdatum_t::middle_center);
+
+  // 进度条
+  const int bx = 20, by = 148, bw = 200, bh = 14;
+  g->fillRoundRect(bx, by, bw, bh, bh / 2, C_CARD2);
+  int fw = bw * constrain(pct, 0, 100) / 100;
+  if (fw > 0) {
+    if (fw < bh) g->fillRect(bx, by, fw, bh, accent);
+    else g->fillRoundRect(bx, by, fw, bh, bh / 2, accent);
+  }
+
+  const char* phase = (pct >= 100) ? "升级完成，正在重启..." : (pct <= 0 ? "正在准备升级..." : "正在下载并写入固件...");
+  drawTxt(phase, 120, 178, C_TEXT, C_BG, FCN, lgfx::textdatum_t::top_center);
+  drawTxt("升级过程中请勿断电", 120, 208, C_WARN, C_BG, FCN, lgfx::textdatum_t::top_center);
+}
+
 // ============================ 非仪表盘屏幕 ============================
 void renderSplash() {
   uint16_t accent = themeColor(getConfig().theme);
@@ -1070,6 +1116,41 @@ void loop() {
     g_toastWas = toastOn;
     g_forceFull = true;
     g_lastSig = 0;
+  }
+
+  // ---- OTA 固件升级：屏幕同步显示升级进度（优先于所有画面） ----
+  if (OtaUpdate::isUpgrading()) {
+    int pct = OtaUpdate::upgradeProgress();
+    uint8_t phase = (pct >= 100) ? 2 : (pct <= 0 ? 0 : 1);
+    bool entered = !g_otaWas;
+    bool phaseChanged = phase != g_otaPhase;
+    bool due = (uint32_t)(now - g_otaDrawMs) >= 120UL;
+    if (entered || phaseChanged || (pct != g_otaLastPct && due)) {
+      bool decile = (pct / 10) != (g_otaLastPct / 10);
+      g_otaWas = true;
+      g_otaLastPct = pct;
+      g_otaPhase = phase;
+      g_otaDrawMs = now;
+      if (entered || g_otaVer.length() == 0) g_otaVer = OtaUpdate::upgradeVersion();
+      frameBegin();
+      renderOtaProgress(cfg, pct, g_otaVer);
+      frameEnd();
+      g_lastDrawMs = now;
+      if (entered || phaseChanged || decile)
+        Serial.printf("[LCD] 升级进度画面：v%s → v%s  %d%%\n", FW_VERSION, g_otaVer.length() ? g_otaVer.c_str() : "?", pct);
+    }
+    return;
+  } else if (g_otaWas) {
+    // 升级流程已结束但设备未重启：说明升级失败，退出进度画面并提示
+    g_otaWas = false;
+    g_otaLastPct = -1;
+    g_otaPhase = 255;
+    g_otaVer = "";
+    g_forceFull = true;
+    g_lastSig = 0;
+    g_toastWas = false;      // 让下一轮按普通提示条逻辑触发重绘
+    strlcpy(g_toastTxt, "固件升级失败", sizeof(g_toastTxt));
+    g_toastUntil = now + 4000UL;
   }
 
   // 开机画面停留 1.8 秒
