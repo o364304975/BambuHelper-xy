@@ -1557,8 +1557,9 @@ static const char PAGE_DISPLAY[] PROGMEM = R"HTML(<!DOCTYPE html>
 <main>
 <div class="card">
   <div class="cardTitle">亮度与主题 <small>保存后立即生效</small></div>
-  <label>白天屏幕亮度：<span id="briVal">80</span>%</label>
-  <input type="range" id="cfgBri" min="10" max="100" step="5" oninput="document.getElementById('briVal').textContent=this.value">
+  <p class="hint" id="effHint" style="margin-top:0">当前实际亮度：读取中...</p>
+  <label>白天屏幕亮度：<span id="briVal">80</span>%（0 = 关闭背光）</label>
+  <input type="range" id="cfgBri" min="0" max="100" step="1" oninput="document.getElementById('briVal').textContent=this.value">
   <label>界面主题色</label>
   <select id="cfgTheme" onchange="applyTheme(this.value)">
     <option value="0">翠绿</option>
@@ -1580,9 +1581,9 @@ static const char PAGE_DISPLAY[] PROGMEM = R"HTML(<!DOCTYPE html>
       <select id="cfgNightEnd"></select>
     </div>
   </div>
-  <label>夜间亮度：<span id="nbriVal">20</span>%</label>
-  <input type="range" id="cfgNightBri" min="5" max="100" step="5" oninput="document.getElementById('nbriVal').textContent=this.value">
-  <p class="hint">例如 22 → 7 表示 22:00 至次日 07:00 使用夜间亮度；开始与结束相同表示不启用夜间模式。时间来自网络 NTP 对时，未对时成功前使用白天亮度。</p>
+  <label>夜间亮度：<span id="nbriVal">20</span>%（0 = 关闭背光）</label>
+  <input type="range" id="cfgNightBri" min="0" max="100" step="1" oninput="document.getElementById('nbriVal').textContent=this.value">
+  <p class="hint">例如 22 → 7 表示 22:00 至次日 07:00 使用<b>夜间亮度</b>；开始与结束相同表示不启用夜间模式。时间来自网络 NTP 对时，未对时成功前使用白天亮度。<b>夜间时段内「白天亮度」不会生效</b>，此时请调「夜间亮度」。</p>
 </div>
 
 <div class="card">
@@ -1641,13 +1642,15 @@ function fillHours() {
 
 function fillForm(c) {
   c = c || {};
-  $('cfgBri').value = c.brightness || 80;
-  $('briVal').textContent = c.brightness || 80;
+  var bri = (c.brightness === undefined ? 80 : c.brightness);
+  $('cfgBri').value = bri;
+  $('briVal').textContent = bri;
   $('cfgTheme').value = c.theme || 0;
   $('cfgNightStart').value = (c.nightStart === undefined ? 22 : c.nightStart);
   $('cfgNightEnd').value = (c.nightEnd === undefined ? 7 : c.nightEnd);
-  $('cfgNightBri').value = c.nightBrightness || 20;
-  $('nbriVal').textContent = c.nightBrightness || 20;
+  var nbri = (c.nightBrightness === undefined ? 20 : c.nightBrightness);
+  $('cfgNightBri').value = nbri;
+  $('nbriVal').textContent = nbri;
   $('cfgTimeFmt').value = c.timeFormat || 0;
   $('cfgDateFmt').value = c.dateFormat || 0;
   applyTheme(c.theme || 0);
@@ -1659,6 +1662,17 @@ function refreshDisplay() {
   api('/api/status').then(function (d) {
     updateHeader(d);
     if (!filled) fillForm(d.config);
+    var c = d.config || {};
+    var hint = $('effHint');
+    if (hint) {
+      if (c.nightActive) {
+        hint.innerHTML = '当前处于<b>夜间时段</b>（' + (c.nightStart < 10 ? '0' : '') + c.nightStart + ':00 ~ ' + (c.nightEnd < 10 ? '0' : '') + c.nightEnd + ':00），屏幕实际使用<b>夜间亮度 ' + c.effBrightness + '%</b>；此时调「白天亮度」不会生效，要立即改变亮度请调下方「夜间亮度」。';
+        hint.style.color = '#ffb300';
+      } else if (c.effBrightness !== undefined) {
+        hint.innerHTML = '当前实际亮度：<b>' + c.effBrightness + '%</b>' + (c.effBrightness === 0 ? '（背光已关闭）' : '');
+        hint.style.color = '';
+      }
+    }
   }).catch(function () { setPill($('pillWifi'), '设备离线，正在重连...', 'bad'); });
   api('/api/time').then(function (t) {
     if (t.synced) $('clockPreview').textContent = '当前时间：' + (t.display || t.time);
@@ -1758,7 +1772,14 @@ static const char PAGE_IO[] PROGMEM = R"HTML(<!DOCTYPE html>
       </select>
     </div>
   </div>
-  <p class="hint">默认引脚（ESP32-S3）：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5；三个引脚不能相同，也不能选用屏幕已占用的引脚（保存时会校验）。TTP223 接线：VCC→3V3、GND→GND、OUT→所选 GPIO，触摸时输出高电平。</p>
+  <div class="two">
+    <div>
+      <label>屏幕背光引脚（BLK / BL）</label>
+      <select id="ioBl"></select>
+    </div>
+    <div></div>
+  </div>
+  <p class="hint">默认引脚（ESP32-S3）：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5、屏幕背光 GPIO7；这些引脚不能相同，也不能选用屏幕通信占用的引脚（保存时会校验）。若屏幕亮度调了没变化，请确认屏幕模块的 BLK / BL 引脚实际接在哪个 GPIO 并在此选择（常见为 GPIO7，部分模块接 3V3 则无法调光）。TTP223 接线：VCC→3V3、GND→GND、OUT→所选 GPIO，触摸时输出高电平。</p>
 </div>
 
 <div class="card">
@@ -1833,6 +1854,7 @@ function buildPinOptions(chip) {
   $('ioBtn').innerHTML = html;
   $('ioLed').innerHTML = html;
   $('ioBuz').innerHTML = html;
+  if ($('ioBl')) $('ioBl').innerHTML = html;
 }
 
 function fillIo(c, chip) {
@@ -1841,6 +1863,7 @@ function fillIo(c, chip) {
   $('ioBtn').value = (c.ioBtnPin === undefined ? 4 : c.ioBtnPin);
   $('ioLed').value = (c.ioLedPin === undefined ? 2 : c.ioLedPin);
   $('ioBuz').value = (c.ioBuzzerPin === undefined ? 5 : c.ioBuzzerPin);
+  if ($('ioBl')) $('ioBl').value = (c.lcdBlPin === undefined ? 7 : c.lcdBlPin);
   $('ledActive').value = (c.ledActiveLow === undefined ? 0 : c.ledActiveLow);
   $('ledBri').value = (c.ledBrightness === undefined ? 100 : c.ledBrightness);
   $('ledBriVal').textContent = $('ledBri').value;
@@ -1866,6 +1889,7 @@ function saveIo() {
     ioBtnPin: Number($('ioBtn').value),
     ioLedPin: Number($('ioLed').value),
     ioBuzzerPin: Number($('ioBuz').value),
+    lcdBlPin: ($('ioBl') ? Number($('ioBl').value) : 7),
     ledActiveLow: Number($('ledActive').value),
     ledBrightness: Number($('ledBri').value),
     ledFinish: Number($('ledFinish').value),

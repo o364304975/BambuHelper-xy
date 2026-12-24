@@ -1,13 +1,13 @@
 {
   "name": "BambuHelper 中文版",
-  "version": "0.12",
+  "version": "0.13",
   "new_install_prompt_erase": true,
   "builds": [
     {
       "chipFamily": "ESP32-S3",
       "parts": [
         {
-          "path": "firmware/BambuHelper-CN-v0.12-esp32s3.factory.bin",
+          "path": "firmware/BambuHelper-CN-v0.13-esp32s3.factory.bin",
           "offset": 0
         }
       ]

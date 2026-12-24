@@ -13,7 +13,7 @@ struct AppConfig {
   char subnet[16];       // 子网掩码
   char dns[16];          // DNS（可留空，默认使用网关）
   uint8_t activePrinter; // 屏幕当前显示的打印机槽位 0 ~ MAX_PRINTERS-1
-  uint8_t brightness;    // 白天屏幕亮度 10 ~ 100
+  uint8_t brightness;    // 白天屏幕亮度 0 ~ 100（0 = 关闭背光）
   uint8_t theme;         // 主题色 0 翠绿 / 1 湖蓝 / 2 活力橙 / 3 紫罗兰
   uint16_t rotateSec;    // 页面自动轮播秒数，0 = 关闭
 
@@ -23,7 +23,7 @@ struct AppConfig {
   bool standbyClock;       // 待机（空闲无打印任务）时显示日期时间
   uint8_t nightStart;      // 夜间开始小时 0~23
   uint8_t nightEnd;        // 夜间结束小时 0~23（可跨零点，如 22 → 7）
-  uint8_t nightBrightness; // 夜间亮度 10 ~ 100
+  uint8_t nightBrightness; // 夜间亮度 0 ~ 100（0 = 关闭背光）
   uint8_t screenFields;    // 主页显示内容位掩码：1 文件名/错误 2 温度 4 层数/剩余 8 进度百分比
   uint8_t progressStyle;   // 进度条样式：0 不显示 1 细条 2 粗条
   uint8_t ledFinish;       // 打印完成灯光：0 关闭 1 常亮 2 呼吸 3 快闪
@@ -36,6 +36,7 @@ struct AppConfig {
   uint8_t ioBuzzerPin;     // 蜂鸣器输出脚（默认 GPIO5，S3）
   uint8_t ledActiveLow;    // 指示灯点亮电平：0 = 高电平点亮，1 = 低电平点亮
   uint8_t ledBrightness;   // 指示灯亮度 0 ~ 100（PWM；0 = 熄灭，长按按钮可 1% 步进调节）
+  uint8_t lcdBlPin;        // 屏幕背光引脚（默认 PIN_LCD_BL = GPIO7；可在此改成实际接线）
   bool autoOta;            // 自动检测并升级固件（每 6 小时检测 GitHub 仓库 version.json）
 };
 

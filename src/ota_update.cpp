@@ -115,7 +115,9 @@ bool httpGetString(const String& url, String& out, String& err, int timeoutMs = 
   return true;
 }
 
-// 把相对路径（如 firmware/xxx.bin）展开为多条下载线路：raw.githubusercontent（实时直连）→ jsDelivr → ghfast 镜像
+// 把相对路径（如 firmware/xxx.bin）展开为多条下载线路：
+// gcore.jsDelivr（国内快，实测 400KB/s+）→ cdn.jsDelivr → raw.githubusercontent（常被墙/很慢，兜底）→ ghfast 镜像
+// 固件文件名带版本号、内容不可变，走 CDN 不会拿到旧内容
 void addDownloadUrls(const char* relPath) {
   if (!relPath || relPath[0] == '\0') return;
   if (strncmp(relPath, "http://", 7) == 0 || strncmp(relPath, "https://", 8) == 0) {
@@ -125,13 +127,13 @@ void addDownloadUrls(const char* relPath) {
   const char* p = relPath;
   while (*p == '/') p++;
   char buf[200];
-  snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
-  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://gcore.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
-  snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
-  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
   snprintf(buf, sizeof(buf), "https://cdn.jsdelivr.net/gh/%s/%s@%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
+  if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
+  snprintf(buf, sizeof(buf), "https://ghfast.top/https://raw.githubusercontent.com/%s/%s/%s/%s", OTA_REPO_OWNER, OTA_REPO_NAME, OTA_BRANCH, p);
   if (g_urlCount < MAX_URLS) strlcpy(g_urls[g_urlCount++], buf, sizeof(g_urls[0]));
 }
 
@@ -142,12 +144,18 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   notesOut = "";
   hasNewOut = false;
 
-  static const char* kManifestUrls[] = {
-    "https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
-    "https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
-    "https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json",
-    "https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json",
+  // 多条清单线路（均带 ?t= 时间戳绕过 CDN 缓存）：
+  // raw 直连 → GitHub Pages（稳定，约 10 分钟缓存）→ gcore / cdn jsDelivr（分支缓存可达 12h，兜底）→ ghfast 镜像
+  char ts[16];
+  snprintf(ts, sizeof(ts), "%lu", (unsigned long)(millis() / 1000UL));
+  String manifestUrls[] = {
+    String("https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
+    String("https://" OTA_REPO_OWNER ".github.io/" OTA_REPO_NAME "/version.json?t=") + ts,
+    String("https://gcore.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
+    String("https://cdn.jsdelivr.net/gh/" OTA_REPO_OWNER "/" OTA_REPO_NAME "@" OTA_BRANCH "/version.json?t=") + ts,
+    String("https://ghfast.top/https://raw.githubusercontent.com/" OTA_REPO_OWNER "/" OTA_REPO_NAME "/" OTA_BRANCH "/version.json?t=") + ts,
   };
+  const int manifestCount = (int)(sizeof(manifestUrls) / sizeof(manifestUrls[0]));
 
   // 依次尝试多条线路：若某条线路读到的是比当前更低的旧版本（CDN 缓存），继续尝试其他线路，
   // 最终采用版本号最高的有效清单，避免 CDN 缓存旧 version.json 导致检测不到新版本。
@@ -155,18 +163,18 @@ bool doCheck(String& latestOut, String& notesOut, bool& hasNewOut, String& errOu
   String bestVer;
   bool got = false;
   String lastErr = "网络不可用";
-  for (size_t i = 0; i < sizeof(kManifestUrls) / sizeof(kManifestUrls[0]); i++) {
+  for (int i = 0; i < manifestCount; i++) {
     String body;
     String e;
-    if (!httpGetString(kManifestUrls[i], body, e, 8000)) {
+    if (!httpGetString(manifestUrls[i], body, e, 8000)) {
       lastErr = e;
-      Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", kManifestUrls[i], e.c_str());
+      Serial.printf("[OTA自动] 读取版本清单失败（%s）：%s\n", manifestUrls[i].c_str(), e.c_str());
       continue;
     }
     JsonDocument d;
     if (deserializeJson(d, body)) {
       lastErr = "版本清单格式错误";
-      Serial.printf("[OTA自动] 解析版本清单失败（%s）\n", kManifestUrls[i]);
+      Serial.printf("[OTA自动] 解析版本清单失败（%s）\n", manifestUrls[i].c_str());
       continue;
     }
     const char* v = d["version"] | "";

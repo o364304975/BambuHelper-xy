@@ -216,8 +216,24 @@ void handleTime() {
 
 // ---------------- GET /api/status ----------------
 
+// 计算当前实际生效的屏幕亮度（含夜间时段）与夜间模式是否生效
+void calcEffectiveBrightness(const AppConfig& c, uint8_t& eff, bool& nightActive) {
+  eff = c.brightness;
+  nightActive = false;
+  struct tm t;
+  if (c.nightStart != c.nightEnd && getLocalTime(&t, 0)) {
+    int h = t.tm_hour;
+    if (c.nightStart < c.nightEnd) nightActive = (h >= (int)c.nightStart && h < (int)c.nightEnd);
+    else nightActive = (h >= (int)c.nightStart || h < (int)c.nightEnd);
+    if (nightActive) eff = c.nightBrightness;
+  }
+}
+
 void handleStatus() {
   AppConfig c = getConfig();
+  uint8_t effBrightness = c.brightness;
+  bool nightActive = false;
+  calcEffectiveBrightness(c, effBrightness, nightActive);
 
   JsonDocument doc;
   doc["fw"] = FW_VERSION;
@@ -246,6 +262,8 @@ void handleStatus() {
   cfg["dns"] = c.dns;
   cfg["activePrinter"] = c.activePrinter;
   cfg["brightness"] = c.brightness;
+  cfg["nightActive"] = nightActive;
+  cfg["effBrightness"] = effBrightness;
   cfg["theme"] = c.theme;
   cfg["rotateSec"] = c.rotateSec;
   cfg["timeFormat"] = c.timeFormat;
@@ -264,6 +282,7 @@ void handleStatus() {
   cfg["ioBuzzerPin"] = c.ioBuzzerPin;
   cfg["ledActiveLow"] = c.ledActiveLow;
   cfg["ledBrightness"] = c.ledBrightness;
+  cfg["lcdBlPin"] = c.lcdBlPin;
   cfg["autoOta"] = c.autoOta;
 
   OtaUpdate::fillState(doc["ota"].to<JsonObject>());
@@ -441,7 +460,7 @@ void handleDisplay() {
   }
   AppConfig c = getConfig();
 
-  if (doc["brightness"].is<int>()) c.brightness = (uint8_t)constrain(doc["brightness"].as<int>(), 10, 100);
+  if (doc["brightness"].is<int>()) c.brightness = (uint8_t)constrain(doc["brightness"].as<int>(), 0, 100);
   if (doc["theme"].is<int>()) c.theme = (uint8_t)constrain(doc["theme"].as<int>(), 0, 3);
   if (doc["rotateSec"].is<int>()) c.rotateSec = (uint16_t)constrain(doc["rotateSec"].as<int>(), 0, 60);
   if (doc["timeFormat"].is<int>()) c.timeFormat = (uint8_t)constrain(doc["timeFormat"].as<int>(), 0, 1);
@@ -449,7 +468,7 @@ void handleDisplay() {
   if (doc["standbyClock"].is<bool>()) c.standbyClock = doc["standbyClock"].as<bool>();
   if (doc["nightStart"].is<int>()) c.nightStart = (uint8_t)constrain(doc["nightStart"].as<int>(), 0, 23);
   if (doc["nightEnd"].is<int>()) c.nightEnd = (uint8_t)constrain(doc["nightEnd"].as<int>(), 0, 23);
-  if (doc["nightBrightness"].is<int>()) c.nightBrightness = (uint8_t)constrain(doc["nightBrightness"].as<int>(), 5, 100);
+  if (doc["nightBrightness"].is<int>()) c.nightBrightness = (uint8_t)constrain(doc["nightBrightness"].as<int>(), 0, 100);
   if (doc["screenFields"].is<int>()) c.screenFields = (uint8_t)constrain(doc["screenFields"].as<int>(), 0, 15);
   if (doc["progressStyle"].is<int>()) c.progressStyle = (uint8_t)constrain(doc["progressStyle"].as<int>(), 0, 2);
   if (doc["ledFinish"].is<int>()) c.ledFinish = (uint8_t)constrain(doc["ledFinish"].as<int>(), 0, 3);
@@ -458,11 +477,25 @@ void handleDisplay() {
 
   setConfig(c);
 
+  uint8_t eff = c.brightness;
+  bool nightActive = false;
+  calcEffectiveBrightness(c, eff, nightActive);
+  char msg[160];
+  if (nightActive) {
+    snprintf(msg, sizeof(msg), "已保存；当前处于夜间时段（%02u:00 ~ %02u:00），屏幕实际使用夜间亮度 %u%%（调「白天亮度」此时不生效，要立即改变请调「夜间亮度」）",
+             c.nightStart, c.nightEnd, (unsigned)c.nightBrightness);
+  } else {
+    snprintf(msg, sizeof(msg), "屏幕设置已保存并立即生效（当前实际亮度 %u%%）", (unsigned)eff);
+  }
   JsonDocument res;
   res["ok"] = true;
-  res["message"] = "屏幕设置已保存并立即生效";
+  res["message"] = msg;
+  res["effectiveBrightness"] = eff;
+  res["nightActive"] = nightActive;
   sendJson(200, res);
-  Serial.println("[显示] 屏幕设置已更新");
+  Serial.printf("[显示] 屏幕设置已更新：白天亮度=%u%% 夜间亮度=%u%%（%02u:00~%02u:00）实际生效=%u%%%s\n",
+                (unsigned)c.brightness, (unsigned)c.nightBrightness, c.nightStart, c.nightEnd, (unsigned)eff,
+                nightActive ? "（夜间模式生效中，调白天亮度无效）" : "");
 }
 
 // ---------------- POST /api/io（IO 接口设置：按钮 / 指示灯 / 蜂鸣器，立即生效） ----------------
@@ -488,12 +521,17 @@ void handleIo() {
   if (doc["ledFinish"].is<int>()) c.ledFinish = (uint8_t)constrain(doc["ledFinish"].as<int>(), 0, 3);
   if (doc["ledError"].is<int>()) c.ledError = (uint8_t)constrain(doc["ledError"].as<int>(), 0, 3);
   if (doc["buzzerOn"].is<bool>()) c.buzzerOn = doc["buzzerOn"].as<bool>();
+  if (doc["lcdBlPin"].is<int>()) c.lcdBlPin = (uint8_t)constrain(doc["lcdBlPin"].as<int>(), 0, MAX_GPIO_NUM);
 
   if (c.ioBtnPin == c.ioLedPin || c.ioBtnPin == c.ioBuzzerPin || c.ioLedPin == c.ioBuzzerPin) {
     sendError(400, "按钮 / 指示灯 / 蜂鸣器 不能使用同一个引脚");
     return;
   }
-  const int lcdPins[] = {PIN_LCD_MOSI, PIN_LCD_SCLK, PIN_LCD_CS, PIN_LCD_DC, PIN_LCD_RST, PIN_LCD_BL};
+  if (c.lcdBlPin == c.ioBtnPin || c.lcdBlPin == c.ioLedPin || c.lcdBlPin == c.ioBuzzerPin) {
+    sendError(400, "屏幕背光引脚不能与 按钮 / 指示灯 / 蜂鸣器 相同");
+    return;
+  }
+  const int lcdPins[] = {PIN_LCD_MOSI, PIN_LCD_SCLK, PIN_LCD_CS, PIN_LCD_DC, PIN_LCD_RST};
   const char* names[] = {"按钮", "指示灯", "蜂鸣器"};
   uint8_t pins[] = {c.ioBtnPin, c.ioLedPin, c.ioBuzzerPin};
   for (int i = 0; i < 3; i++) {
@@ -506,15 +544,23 @@ void handleIo() {
       }
     }
   }
+  for (size_t j = 0; j < sizeof(lcdPins) / sizeof(lcdPins[0]); j++) {
+    if (c.lcdBlPin == lcdPins[j]) {
+      char msg[80];
+      snprintf(msg, sizeof(msg), "屏幕背光引脚不能使用屏幕通信占用的 GPIO%d，请换一个引脚", c.lcdBlPin);
+      sendError(400, msg);
+      return;
+    }
+  }
 
   setConfig(c);
   JsonDocument res;
   res["ok"] = true;
   res["message"] = "IO 设置已保存并立即生效";
   sendJson(200, res);
-  Serial.printf("[IO] 设置已更新：按钮=GPIO%u 指示灯=GPIO%u(%s, 亮度%d%%) 蜂鸣器=GPIO%u 完成灯=%u 错误灯=%u 蜂鸣=%d\n",
+  Serial.printf("[IO] 设置已更新：按钮=GPIO%u 指示灯=GPIO%u(%s, 亮度%d%%) 蜂鸣器=GPIO%u 背光=GPIO%u 完成灯=%u 错误灯=%u 蜂鸣=%d\n",
                 c.ioBtnPin, c.ioLedPin, c.ledActiveLow ? "低电平点亮" : "高电平点亮", c.ledBrightness,
-                c.ioBuzzerPin, c.ledFinish, c.ledError, c.buzzerOn ? 1 : 0);
+                c.ioBuzzerPin, c.lcdBlPin, c.ledFinish, c.ledError, c.buzzerOn ? 1 : 0);
 }
 
 // ---------------- POST /api/io/test（IO 测试：预览灯光状态 / 蜂鸣器提示音） ----------------

@@ -61,6 +61,7 @@ namespace {
 LGFX lcd;
 lgfx::LGFX_Sprite canvas(&lcd);   // 全屏离屏缓冲（优先放 PSRAM），整帧推送避免闪烁
 bool g_blReady = false;           // 屏幕背光 PWM 是否就绪（独立用 LEDC 控制，避免 LovyanGFX 背光无输出）
+uint8_t g_blPin = PIN_LCD_BL;      // 当前背光引脚
 lgfx::LovyanGFX* g = &lcd;        // 当前绘制目标：canvas 可用时指向离屏缓冲
 bool g_useCanvas = false;
 
@@ -254,28 +255,29 @@ String fmtClockDate(const struct tm& t, uint8_t fmt) {
   return String(b);
 }
 
-void backlightInit() {
-  pinMode(PIN_LCD_BL, OUTPUT);
-  g_blReady = ledcAttachChannel(PIN_LCD_BL, 20000, 10, 0);   // 背光 PWM：20kHz / 10bit / 通道 0
+void backlightInit(uint8_t pin) {
+  if (g_blReady) ledcDetach(g_blPin);
+  g_blPin = pin;
+  pinMode(pin, OUTPUT);
+  g_blReady = ledcAttachChannel(pin, 20000, 10, 0);   // 背光 PWM：20kHz / 10bit / 通道 0
   if (!g_blReady) {
-    analogWrite(PIN_LCD_BL, 0);
-    pinMode(PIN_LCD_BL, OUTPUT);
-    digitalWrite(PIN_LCD_BL, HIGH);
+    pinMode(pin, OUTPUT);
+    digitalWrite(pin, HIGH);
   }
-  Serial.printf("[LCD] 背光 PWM：GPIO%d（%s）\n", PIN_LCD_BL, g_blReady ? "LEDC 20kHz/10bit" : "仅开关");
+  Serial.printf("[LCD] 背光 PWM：GPIO%u（%s）\n", (unsigned)pin, g_blReady ? "LEDC 20kHz/10bit" : "仅开关（PWM 初始化失败）");
 }
 
+// 亮度 0~100：0 = 完全熄灭（duty 0），100 = 最亮（duty 1023），线性 10bit PWM；不再强制最低 5%
 void applyBrightnessValue(uint8_t percent) {
-  if (percent < 5) percent = 5;
   if (percent > 100) percent = 100;
   uint16_t duty = (uint16_t)((uint32_t)percent * 1023u / 100u);   // 10bit：0~1023
   if (g_blReady) {
-    ledcWrite(PIN_LCD_BL, duty);
+    ledcWrite(g_blPin, duty);
   } else {
-    digitalWrite(PIN_LCD_BL, duty >= 512 ? HIGH : LOW);
+    digitalWrite(g_blPin, percent > 0 ? HIGH : LOW);
   }
   g_lastBrightness = percent;
-  Serial.printf("[LCD] 屏幕亮度 %u%%（背光 duty=%u/1023）\n", (unsigned)percent, (unsigned)duty);
+  Serial.printf("[LCD] 屏幕亮度 %u%%（背光 GPIO%u duty=%u/1023）\n", (unsigned)percent, (unsigned)g_blPin, (unsigned)duty);
 }
 
 // 根据当前时间计算实际亮度（夜间时间段内使用夜间亮度）
@@ -817,6 +819,13 @@ void applyIoConfig(const AppConfig& cfg) {
     g_ledActiveLow = cfg.ledActiveLow;
     g_lastLedDuty = -1;
   }
+  if (cfg.lcdBlPin != g_blPin) {
+    // 背光引脚被修改：重新绑定 PWM 并立即按当前亮度输出
+    Serial.printf("[LCD] 背光引脚改为 GPIO%u\n", (unsigned)cfg.lcdBlPin);
+    backlightInit(cfg.lcdBlPin);
+    g_lastBrightness = -1;
+    g_forceFull = true;
+  }
   g_ledBri = cfg.ledBrightness;
 }
 
@@ -1038,7 +1047,7 @@ void begin() {
   lcd.init();
   lcd.setRotation(0);
   lcd.fillScreen(C_BG);
-  backlightInit();
+  backlightInit(getConfig().lcdBlPin);
 
   // 全屏离屏画布（240x240x16bit = 115KB）：优先 PSRAM，内存不足时退回直接绘制
   canvas.setColorDepth(16);

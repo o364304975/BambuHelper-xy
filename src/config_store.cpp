@@ -21,7 +21,6 @@ void clampConfig(AppConfig& c) {
 
   if (c.subnet[0] == '\0') strlcpy(c.subnet, "255.255.255.0", sizeof(c.subnet));
   if (c.activePrinter >= MAX_PRINTERS) c.activePrinter = 0;
-  if (c.brightness < 10) c.brightness = 10;
   if (c.brightness > 100) c.brightness = 100;
   if (c.theme > 3) c.theme = 0;
   if (c.rotateSec > 60) c.rotateSec = 60;
@@ -32,7 +31,6 @@ void clampConfig(AppConfig& c) {
   if (c.dateFormat > 2) c.dateFormat = 0;
   if (c.nightStart > 23) c.nightStart = DEF_NIGHT_START;
   if (c.nightEnd > 23) c.nightEnd = DEF_NIGHT_END;
-  if (c.nightBrightness < 5) c.nightBrightness = 5;
   if (c.nightBrightness > 100) c.nightBrightness = 100;
   if (c.screenFields > 0x0F) c.screenFields = 0x0F;
   if (c.progressStyle > 2) c.progressStyle = 1;
@@ -43,6 +41,7 @@ void clampConfig(AppConfig& c) {
   if (c.ioBuzzerPin > MAX_GPIO_NUM) c.ioBuzzerPin = DEF_IO_BUZZER_PIN;
   if (c.ledActiveLow > 1) c.ledActiveLow = DEF_LED_ACTIVE_LOW;
   if (c.ledBrightness > 100) c.ledBrightness = 100;   // 允许 0（关闭指示灯）
+  if (c.lcdBlPin > MAX_GPIO_NUM) c.lcdBlPin = PIN_LCD_BL;
 }
 
 void fillDefaults(AppConfig& c) {
@@ -70,6 +69,7 @@ void fillDefaults(AppConfig& c) {
   c.ioBuzzerPin = DEF_IO_BUZZER_PIN;
   c.ledActiveLow = DEF_LED_ACTIVE_LOW;
   c.ledBrightness = 100;
+  c.lcdBlPin = PIN_LCD_BL;
   c.autoOta = true;
 }
 
@@ -109,6 +109,7 @@ void persist(const AppConfig& c) {
   prefs.putUChar("iobuz", c.ioBuzzerPin);
   prefs.putUChar("ledal", c.ledActiveLow);
   prefs.putUChar("ledbri", c.ledBrightness);
+  prefs.putUChar("lcdbl", c.lcdBlPin);
   prefs.putBool("autoOta", c.autoOta);
   prefs.end();
 }
@@ -149,6 +150,7 @@ void configStoreInit() {
     g_cfg.ioBuzzerPin = prefs.getUChar("iobuz", DEF_IO_BUZZER_PIN);
     g_cfg.ledActiveLow = prefs.getUChar("ledal", DEF_LED_ACTIVE_LOW);
     g_cfg.ledBrightness = prefs.getUChar("ledbri", 100);
+    g_cfg.lcdBlPin = prefs.getUChar("lcdbl", PIN_LCD_BL);
     g_cfg.autoOta = prefs.getBool("autoOta", true);
     needIoMigrate = !prefs.getBool("iomig", false);
     prefs.end();
