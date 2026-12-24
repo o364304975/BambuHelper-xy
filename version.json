@@ -1,6 +1,6 @@
 {
-  "version": "0.13",
-  "notes": "测试：屏幕显示升级进度",
+  "version": "0.12",
+  "notes": "设备升级时屏幕同步显示升级进度（版本号、百分比、进度条、阶段提示）；取消 ESP32-C3 仅支持 ESP32-S3；修复屏幕亮度调节；固件更新页新增手动下载（CDN 直连）",
   "files": {
     "esp32s3": "firmware/BambuHelper-CN-v0.12-esp32s3.bin"
   }
