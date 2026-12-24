@@ -1,6 +1,6 @@
 {
   "version": "0.9",
-  "notes": "修复 H3C / H2D / P2S 等新型号腔体温度一直显示 0 的问题（改读 print.device.ctc.info.temp，旧机型回退 print.chamber_temper）",
+  "notes": "修复 H3C / H2D / P2S 等新型号腔体温度一直显示 0（改读 print.device.ctc.info.temp，旧机型回退 chamber_temper）；升级线路改为 raw 直连优先避免缓存旧清单；缺少云端 UID 的绑定自动用令牌补全，不再一直离线",
   "files": {
     "esp32s3": "firmware/BambuHelper-CN-v0.9-esp32s3.bin",
     "esp32c3": "firmware/BambuHelper-CN-v0.9-esp32c3.bin"

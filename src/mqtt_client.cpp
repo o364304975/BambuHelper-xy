@@ -362,6 +362,23 @@ void mqttTask(void* arg) {
       if (!s.created) {
         if (suspended || !wifiOk) continue;
         PrinterConfig pc = getPrinterConfig(i);
+        if (pc.bound && pc.bindType != BIND_LAN && pc.token[0] != '\0' && pc.uid[0] == '\0') {
+          // 绑定信息缺少云端 UID（异常绑定 / 旧数据可能遗留）：自动用已保存令牌解析并回写，避免一直离线
+          static uint32_t lastUidTry[MAX_PRINTERS] = {0, 0};
+          uint32_t nowMs = millis();
+          if (lastUidTry[i] == 0 || nowMs - lastUidTry[i] >= 30000) {
+            lastUidTry[i] = nowMs;
+            String uid, uerr;
+            if (BambuCloud::resolveUid(pc.region, pc.token, uid, uerr) && uid.length() > 0 &&
+                uid.length() < sizeof(pc.uid)) {
+              strlcpy(pc.uid, uid.c_str(), sizeof(pc.uid));
+              setPrinterConfig(i, pc);
+              Serial.printf("[绑定] 槽位 %d 缺少云端 UID，已从令牌自动恢复：%s\n", i + 1, pc.uid);
+            } else {
+              Serial.printf("[绑定] 槽位 %d 缺少云端 UID 且自动解析失败：%s\n", i + 1, uerr.c_str());
+            }
+          }
+        }
         if (!pc.bound || !printerConfigValid(pc)) continue;
 
         if (g_mqttMutex) xSemaphoreTake(g_mqttMutex, portMAX_DELAY);
