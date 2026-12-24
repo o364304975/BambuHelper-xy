@@ -1,6 +1,6 @@
-# BambuHelper 中文版 v0.10（ESP32-S3 / ESP32-C3 Super Mini）
+# BambuHelper 中文版 v0.11（ESP32-S3 Super Mini）
 
-参考开源项目 [Keralots/BambuHelper](https://github.com/Keralots/BambuHelper) 的思路与功能，为 **ESP32-S3 Super Mini（默认）或 ESP32-C3 Super Mini + ST7789 240×240 屏幕** 重写的中文固件：
+参考开源项目 [Keralots/BambuHelper](https://github.com/Keralots/BambuHelper) 的思路与功能，为 **ESP32-S3 Super Mini + ST7789 240×240 屏幕** 重写的中文固件（仅支持 ESP32-S3）：
 
 - **全中文 Web 界面**，拆分为 6 个独立页面：实时监控 `/`、打印机绑定 `/bind`、WiFi 配置 `/wifi`、屏幕显示 `/display`、**IO 接口 `/io`**、固件更新 `/ota`
 - **2 通道打印机绑定**：最多绑定 2 台打印机，支持 **局域网自动扫描 / 令牌 / 账号（验证码登录）** 三种绑定方式；**同一令牌 / 账号只需登录一次**，凭据独立持久化在 NVS（与槽位解耦，解绑或清空槽位后仍保留），之后一直绑定 / 重新绑定打印机都无需再次登录或输入令牌，令牌过期时用已保存账号密码自动换新
@@ -41,7 +41,7 @@
 | 账号验证码登录 | 见「绑定方式 3：账号」 |
 | 夜间模式 | 设置夜间开始 / 结束时间（可跨零点，如 22 → 7）与夜间亮度，到点自动切换屏幕亮度（按 NTP 对时后的本地时间） |
 | 时间与日期格式 | 24 / 12 小时制、3 种日期格式（YYYY-MM-DD / MM/DD / DD/MM）；已联网自动 NTP 对时（CST-8） |
-| IO 接口页面 `/io` | 按钮 / 指示灯 / 蜂鸣器引脚可调（默认 S3：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5；C3 默认 9 / 8 / 4）；指示灯点亮电平（高 / 低电平）、亮度 5~100、打印完成灯光与报错灯光（关闭 / 常亮 / 呼吸灯 / 快闪）、蜂鸣器开关；保存前校验引脚不重复且不占用屏幕引脚 |
+| IO 接口页面 `/io` | 按钮 / 指示灯 / 蜂鸣器引脚可调（默认：按钮 GPIO4、指示灯 GPIO2、蜂鸣器 GPIO5）；指示灯点亮电平（高 / 低电平）、亮度 5~100、打印完成灯光与报错灯光（关闭 / 常亮 / 呼吸灯 / 快闪）、蜂鸣器开关；保存前校验引脚不重复且不占用屏幕引脚 |
 | 打印灯光提示 | 打印完成 / 报错（失败）时指示灯按 IO 页设置显示 关闭 / 常亮 / 呼吸灯 / 快闪（错误优先）；平时联网待机常亮、配网热点快闪；亮度 PWM 可调 |
 | 蜂鸣器提示 | 可开关；打印完成响 3 声（共 3 秒），打印报错 / 失败长响 3 秒；引脚在 IO 页可调（默认高电平响，可在 config.h 修改 BUZZER_ON） |
 | 触摸按钮切换画面 | TTP223 输出脚（默认 GPIO4，可调），单击按「自动 → 日期时间 → 打印机 1 → 打印机 2 → 自动」循环；点动输出（触摸高电平、松开低电平）；**长按约 0.8 秒调指示灯亮度：按住每 0.05 秒 +1%，0%~100% 循环，松开保存** |
@@ -57,11 +57,10 @@
 
 ## 二、硬件与接线
 
-- 主控（默认）：**ESP32-S3 Super Mini**（ESP32-S3FH4R2，4MB Flash + 2MB PSRAM，板载 USB-C 原生 USB）
-- 主控（兼容）：**ESP32-C3 Super Mini**（4MB Flash，板载 USB-C）——`platformio.ini` 中切换 `-e esp32c3` 编译即可
+- 主控（仅支持）：**ESP32-S3 Super Mini**（ESP32-S3FH4R2，4MB Flash + 2MB PSRAM，板载 USB-C 原生 USB）
 - 屏幕：**1.54 寸 ST7789 240×240 SPI TFT**
 
-### 接线表 A：ESP32-S3 Super Mini（默认，引脚取自芯片丝印 GPIO 编号）
+### 接线表：ESP32-S3 Super Mini（引脚取自芯片丝印 GPIO 编号）
 
 | ST7789 屏幕引脚 | ESP32-S3 Super Mini | 说明 |
 |---|---|---|
@@ -81,25 +80,7 @@
 - `GPIO5`：**蜂鸣器**（默认，可在 Web「IO 接口」修改；有源蜂鸣器，高电平响；不接不影响使用）
 - `GPIO0`：BOOT 键（仅进入下载模式）
 
-### 接线表 B：ESP32-C3 Super Mini（兼容分支）
-
-| ST7789 屏幕引脚 | ESP32-C3 Super Mini | 说明 |
-|---|---|---|
-| GND | GND | 电源地 |
-| VCC | 3V3 | 3.3V 供电 |
-| SCL / SCLK | GPIO21 | SPI 时钟 |
-| SDA / MOSI | GPIO20 | SPI 数据 |
-| RES / RST | GPIO10 | 复位 |
-| DC | GPIO7 | 数据 / 命令选择 |
-| CS | GPIO6 | 片选 |
-| BLK / BL | GPIO5 | 背光（PWM 调光） |
-
-板载外设（C3）：
-
-- C3 默认 IO（可在 Web「IO 接口」修改）：按钮 GPIO9、指示灯 GPIO8（低电平点亮）、蜂鸣器 GPIO4（避免占用屏幕引脚）
-
-> 以上引脚均定义在 `include/config.h`，按 `CONFIG_IDF_TARGET_ESP32S3` 自动切换。
-> S3 分支避开了 GPIO19/20（USB D-/D+）、GPIO0（BOOT 键）、GPIO3/45/46（启动配置脚）与 GPIO26~37（内部 Flash/PSRAM 占用）。
+> 以上引脚定义在 `include/config.h`。S3 避开了 GPIO19/20（USB D-/D+）、GPIO0（BOOT 键）、GPIO3/45/46（启动配置脚）与 GPIO26~37（内部 Flash/PSRAM 占用）。
 
 ---
 
@@ -108,21 +89,15 @@
 ### 方式 A：PlatformIO（推荐）
 
 ```bash
-# 默认编译 ESP32-S3 版（platformio.ini 中 default_envs = esp32s3）
 pio run                 # 编译 ESP32-S3 固件
 pio run -t upload       # 通过 USB 烧录（可用 --upload-port COMx 指定端口）
 pio device monitor      # 查看串口日志（115200）
-
-# 需要用 ESP32-C3 时
-pio run -e esp32c3              # 编译 ESP32-C3 固件
-pio run -e esp32c3 -t upload    # 烧录 ESP32-C3
 ```
 
 工程配置（`platformio.ini`）要点：
 
 - `platform = espressif32`（espressif32 61.04 / arduino-esp32 4.0.0）
-  - `[env:esp32s3]`：`board = esp32-s3-fh4r2`（4MB Flash + 2MB QSPI PSRAM，**默认环境**）
-  - `[env:esp32c3]`：`board = lolin_c3_mini`
+  - `[env:esp32s3]`：`board = esp32-s3-fh4r2`（4MB Flash + 2MB QSPI PSRAM，**唯一支持的开发板**）
 - 依赖库：`LovyanGFX@1.2.36`（显示驱动 + 内置 efont 中文字库）、`PubSubClient@2.8.0`（MQTT over TLS）、`ArduinoJson@7.4.3`（JSON 解析）
 - 分区表：`partitions.csv`（NVS 128KB；`app0` / `app1` 各 1.875MB，支持 OTA 双分区；`coredump` 64KB）
 - 从 v0.7 及更早版本升级：分区表已变更，请用 USB 重新烧录一次 factory/bin；之后即可使用网页 OTA 与自动升级
@@ -133,7 +108,6 @@ pio run -e esp32c3 -t upload    # 烧录 ESP32-C3
 
 需自行安装 ESP32 Arduino 核心 3.x/4.x 及上述三个库：
 - ESP32-S3：开发板选 **ESP32S3 Dev Module**，Flash 4MB、PSRAM 选 **QSPI PSRAM**，分区选 **Minimal SPIFFS (1.9MB APP with OTA)**，开启 `USB CDC On Boot`
-- ESP32-C3：开发板选 **LOLIN C3 Mini**，Flash 4MB，分区同 `min_spiffs`，开启 `USB CDC On Boot`
 
 ### 烧录后首次配网
 
@@ -230,7 +204,7 @@ pio run -e esp32c3 -t upload    # 烧录 ESP32-C3
 | POST | `/api/ota/check` | 自动升级：立即检查远端版本 `version.json`，返回 `{ok,current,latest,notes,hasNew,message}` |
 | POST | `/api/ota/upgrade` | 自动升级：下载已检测到的新版本固件并写入 OTA 分区（异步，进度见 `/api/status` 的 `ota` 字段） |
 | POST | `/api/ota/auto` | 自动升级开关：`{enabled:true/false}` |
-| GET | `/api/ota/download` | 手动下载最新版本固件：设备端多线路拉取对应芯片 `.bin` 并以附件形式返回浏览器 |
+| GET | `/api/ota/download` | 手动下载最新版本固件：302 跳转到 CDN 直连下载对应芯片 `.bin` |
 | POST | `/api/reboot` | 重启设备 |
 | POST | `/api/reset` | 恢复出厂设置并重启（同时清空全部打印机绑定） |
 
@@ -263,7 +237,7 @@ pio run -e esp32c3 -t upload    # 烧录 ESP32-C3
 
 ```
 BambuHelper-CN/
-├── platformio.ini            # 构建配置（S3 默认 + C3 兼容 + 依赖 + 自定义分区）
+├── platformio.ini            # 构建配置（仅 ESP32-S3 + 依赖 + 自定义分区）
 ├── partitions.csv            # 分区表：NVS 128KB / app0+app1 各 1.875MB / coredump
 ├── version.json              # 自动升级版本清单（version / notes / files）
 ├── README.md
@@ -324,7 +298,7 @@ v0.3 已修复（原因是 Cloudflare 拦截默认 User-Agent）。若仍失败�
 说明当前没有正在进行的打印任务（空闲 / 完成 / 暂停以外的状态不会显示打印画面）；可在网页监控页确认打印机连接与状态。
 
 **Q：连不上 WiFi / 换了路由器怎么办？**
-连接失败时设备会保持 / 自动开启配网热点 `BambuHelper-CN-XXXX`（密码 `12345678`），并且**每 5 秒自动重连**之前配置的 WiFi，重连成功后热点自动关闭；连接热点后访问 `192.168.4.1`（通常自动弹出 `/setup`）重新配置。也可以**快速点击设备按钮 8 次**（6 秒内）立即清空已保存 WiFi 并进入重新配网模式；连续点击 4 次起屏幕底部会提示还差几次。ESP32-S3 / ESP32-C3 都只支持 2.4GHz WiFi。
+连接失败时设备会保持 / 自动开启配网热点 `BambuHelper-CN-XXXX`（密码 `12345678`），并且**每 5 秒自动重连**之前配置的 WiFi，重连成功后热点自动关闭；连接热点后访问 `192.168.4.1`（通常自动弹出 `/setup`）重新配置。也可以**快速点击设备按钮 8 次**（6 秒内）立即清空已保存 WiFi 并进入重新配网模式；连续点击 4 次起屏幕底部会提示还差几次。ESP32-S3 只支持 2.4GHz WiFi。
 
 **Q：固件如何自动升级？**
 设备每 6 小时（开机联网约 25 秒后先检测一次）读取更新仓库根目录的 `version.json`，与当前固件版本比较；发现版本更高且「自动检测并升级固件」开关开启时，会暂停打印机连接、自动从 raw.githubusercontent（失败回退 jsDelivr / ghfast 镜像）下载对应芯片的 `.bin` 写入备用 OTA 分区，校验通过后自动重启。也可以在「固件更新」页手动点击「检查更新」「立即升级」。升级过程中请保持供电。个别网络无法访问 GitHub 时可关闭自动升级，改用本地上传固件。
@@ -353,7 +327,8 @@ v0.3 已修复（原因是 Cloudflare 拦截默认 User-Agent）。若仍失败�
 - **v0.3**：修复云端 403（User-Agent / 客户端标识头）；账号绑定改为「保存 → 验证码登录 → 查找账号下的打印机 → 选择绑定」；局域网绑定新增 SSDP 自动扫描；「屏幕显示」独立页面（亮度、主题、夜间时段与亮度、时间/日期格式、灯光、蜂鸣器）；NTP 对时
 - **v0.4**：改为 **2 通道绑定**（最多 2 台）；屏幕显示逻辑按打印状态自动切换：2 台都在打印 → 上下分屏（打印机名称 / 模型名称 / 喷嘴与热床温度 / 进度条）；仅 1 台打印 → 单台全屏（打印机名称 / 模型名称 / 喷嘴与热床温度 / 进度条 / AMS 信息）；都没打印 → 日期和时间；取消自动轮播与按键翻页；Web 端移除「设为屏幕显示」与已废弃的显示内容 / 轮播设置
 - **v0.6**：新增 **IO 接口页面 `/io`**：TTP223 触摸按钮 / 指示灯 / 蜂鸣器引脚可调（默认 S3：GPIO4 / GPIO2 / GPIO5）；触摸按钮单击切换画面（自动 → 日期时间 → 打印机 1 → 打印机 2）；指示灯 PWM 亮度可调，打印完成 / 报错灯光支持 关闭 / 常亮 / 呼吸灯 / 快闪（错误优先）；打印完成蜂鸣器响 3 声共 3 秒、报错长响 3 秒；单台打印画面多 AMS 的 AMS 标签字号减半避免遮挡耗材色块；屏幕打印画面在模型名称后显示**预计打印结束时间**（剩余分钟 + 当前本地时间，如「22:15结束」）；全屏离屏帧缓冲 + 内容变化才重绘修复屏幕闪烁
-- **v0.10**：Web「固件更新」页**移除「在线固件更新」地址输入卡片**；「在线自动检测升级」卡片新增「**手动下载**」按钮（`GET /api/ota/download`，由设备从 raw → gcore.jsdelivr → ghfast → cdn.jsdelivr 多线路拉取最新版本对应芯片的 `.bin` 并中转给浏览器下载，浏览器只需局域网访问设备，可用于本地烧录或给其他设备升级）；**检测更新取多条线路中版本号最高的清单**（新增 gcore.jsDelivr 线路，raw 直连确认同版本立即结束），避免 jsDelivr CDN 缓存旧版 `version.json` 导致误报「已是最新（旧版本）」；检测说明文本按 UTF-8 字符边界安全截断
+- **v0.11**：**取消 ESP32-C3 兼容，仅支持 ESP32-S3 Super Mini**（移除 `esp32c3` 编译环境、C3 接线表与文档，升级清单只提供 esp32s3 固件）；**修复屏幕亮度调节无反应**：改由程序直接用 LEDC（20kHz/10bit）控制背光引脚 GPIO7，不再依赖 LovyanGFX 内置背光；手动下载改为 **302 跳转到 CDN 直连**（`gcore.jsDelivr.net`，浏览器直接高速下载，不再占用设备带宽）；修复更新说明中文被截断为非法 UTF-8 的问题；检测更新新增 `gcore` 线路，raw 直连确认已是最新时立即结束；仅检测到比当前更新的版本时才视为可下载新版本
+- **v0.10**：Web「固件更新」页**移除「在线固件更新」地址输入卡片**；「在线自动检测升级」卡片新增「**手动下载**」按钮（`GET /api/ota/download`，302 跳转到 CDN `gcore.jsDelivr.net` 直连下载最新版本对应芯片的 `.bin`，可用于本地烧录或给其他设备升级）；**检测更新取多条线路中版本号最高的清单**（新增 gcore.jsDelivr 线路，raw 直连确认同版本立即结束），避免 jsDelivr CDN 缓存旧版 `version.json` 导致误报「已是最新（旧版本）」；检测说明文本按 UTF-8 字符边界安全截断
 - **v0.9**：修复新型号打印机（H3C / H2D / P2S / X2D 等）**腔体温度一直显示 0** 的问题——这类机型腔体温度上报在 `print.device.ctc.info.temp`（而不是旧字段 `print.chamber_temper`），MQTT 过滤器放行并优先读取 `device.ctc.info.temp`，传统机型仍回退 `chamber_temper`；腔体温度变化时串口打印来源日志便于排查；自动升级的清单 / 固件下载线路改为 **raw.githubusercontent 直连优先**（jsDelivr → ghfast 镜像兜底），避免 jsDelivr CDN 缓存旧版 `version.json` 导致一直检测不到新版本（设备实测 ghfast 的跳转在 ESP32 上握手失败，故放最后）；**云端绑定自愈**：若槽位缺少云端 UID（异常绑定遗留，会导致一直显示离线、必须重新登录再绑定），MQTT 任务会自动用已保存令牌解析 UID 并回写配置，无需重新登录
 - **v0.8**：**自定义分区表把 NVS 从 20KB 扩大到 128KB**（`partitions.csv`），修复 NVS 写满导致「第二台绑定信息保存失败 / 设备重启后第一台绑定被清空 / 登录令牌无法持久化 / 每次都提示未登录」的问题；开机日志新增复位原因、NVS 占用与内存诊断；`/api/status` 新增 `nvs`、`ota` 字段；**MQTT 改为按槽位独立版本号**（绑定 / 编辑 / 解绑第 2 台不再销毁重建第 1 台已连接打印机），连接日志补充失败原因（用户名 / 令牌 / TLS）；**长按触摸按钮调亮度改为 1% 步进**：进入长按后按住每 0.05 秒 +1%，范围 **0% ~ 100% 循环**，松开写入 NVS 记忆（亮度 0 = 关闭指示灯，允许 0 保存）；Web IO 页亮度滑块支持 0~100；**绑定页修复**：点击未绑定槽位不再把绑定方式重置为「局域网」，保持当前所选方式（账号 / 令牌）并可一直复用已保存凭据；「账号」页签在仅保存了账号密码时提示点击「保存」完成一次验证码登录，不再误显示为已登录；绑定 / 查找设备后端会自动沿用已保存的同账号密码尝试重新登录（失效令牌自动换新）；**新增自动检测升级**（`ota_update`）：每 6 小时读取仓库 `version.json`（raw.githubusercontent → jsDelivr → ghfast 多线路回退，优先用实时直连避免 jsDelivr CDN 缓存旧清单），发现新版本按开关自动下载对应芯片固件并写入备用分区重启；「固件更新」页新增「在线自动检测升级」卡片（当前 / 最新版本、更新说明、自动升级开关、检查更新、立即升级、进度条），网页不显示仓库地址
 - **v0.7**：单台打印画面温度卡片改为**喷嘴 / 热床 / 腔体温度三列等宽同一排平均分配**（腔体未上报时显示 `--`）；触摸按钮新增**长按调节指示灯亮度**（25% / 50% / 75% / 100% 循环，按住每 0.7 秒升一档，松开写入 NVS 记忆，屏幕底部显示当前亮度）；Web「IO 接口」页灯光（完成 / 错误灯光 + 当前亮度）与蜂鸣器新增**测试按钮**（`POST /api/io/test`，灯光预览 4 秒后自动恢复，蜂鸣器可试听完成 3 声 / 报错长响 3 秒）；配网热点密码改为 **12345678**；**配网失败自动重连**（连接失败后保持配网热点并每 5 秒自动重连，断线后自动重连并重开热点，重连成功热点自动关闭）；**快速点击触摸按钮 8 次**（6 秒内）清空 WiFi 配置并进入重新配网模式；**云端登录凭据独立持久化**（`cloud_store`：令牌 / 账号只需登录一次，解绑槽位后仍保留，可持续绑定 / 重新绑定打印机而无需再次登录或输入令牌，令牌过期自动用保存的账号密码换新）

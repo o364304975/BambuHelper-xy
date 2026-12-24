@@ -1,8 +1,7 @@
 {
-  "version": "0.10",
-  "notes": "固件更新页移除在线地址输入，自动升级卡片新增手动下载按钮；检测更新采用多线路最高版本清单，修复 CDN 缓存旧版导致检测不到新版本",
+  "version": "0.11",
+  "notes": "取消 ESP32-C3 兼容仅支持 ESP32-S3；修复屏幕亮度调节无反应；固件更新页移除在线地址输入，自动升级新增手动下载（CDN 直连）；检测更新多线路取最高版本避免 CDN 缓存旧清单",
   "files": {
-    "esp32s3": "firmware/BambuHelper-CN-v0.10-esp32s3.bin",
-    "esp32c3": "firmware/BambuHelper-CN-v0.10-esp32c3.bin"
+    "esp32s3": "firmware/BambuHelper-CN-v0.11-esp32s3.bin"
   }
 }
